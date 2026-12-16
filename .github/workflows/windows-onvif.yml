@@ -1,0 +1,106 @@
+name: Verify Windows ONVIF Camera Wall
+on:
+  push:
+    branches: [windows-onvif-build]
+permissions:
+  contents: read
+jobs:
+  windows-x64:
+    runs-on: windows-2025
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+      - name: Compile and test Go source
+        shell: pwsh
+        run: |
+          go version
+          if ($LASTEXITCODE) { throw 'Go not available' }
+          $env:CGO_ENABLED = '0'
+          $env:GOARCH = 'amd64'
+          go test -count=1 -v ./...
+          if ($LASTEXITCODE) { throw 'Go tests failed' }
+          New-Item -ItemType Directory -Path build -Force | Out-Null
+          go build -trimpath -buildvcs=false -ldflags '-H=windowsgui -s -w' -o build/ONVIF-Camera-Wall.exe .
+          if ($LASTEXITCODE) { throw 'Build failed' }
+      - name: Load stock VideoLAN 3.0.24 in native Windows
+        shell: pwsh
+        run: |
+          $pkg = Join-Path $env:RUNNER_TEMP 'vlc-win64.zip'
+          curl.exe -fLsS --max-time 100 'https://downloads.videolan.org/videolan/vlc/3.0.24/win64/vlc-3.0.24-win64.zip' -o $pkg
+          if ($LASTEXITCODE) { throw 'VideoLAN download failed' }
+          if ((Get-FileHash -Algorithm SHA256 $pkg).Hash.ToLower() -ne 'fcf30850371ad10c9373cc4f0f4501e7dee49e3e9ae9f20c72fb2661a1ca6323') { throw 'VLC checksum mismatch' }
+          $stage = Join-Path $env:RUNNER_TEMP 'vlc-stage'
+          Expand-Archive -Path $pkg -DestinationPath $stage -Force
+          Move-Item (Join-Path $stage 'vlc-3.0.24') build/vlc
+          $p = Start-Process -FilePath (Resolve-Path build/ONVIF-Camera-Wall.exe) -ArgumentList '--ui-smoke ui-smoke.json' -WorkingDirectory (Get-Location) -PassThru
+          if (!$p.WaitForExit(45000)) { $p.Kill(); throw 'UI smoke timed out' }
+          Get-Content ui-smoke.json
+          if ($p.ExitCode -ne 0) { throw "UI smoke exit $($p.ExitCode)" }
+      - name: Exercise two independent RTSP streams
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --no-progress --yes
+            if ($LASTEXITCODE) { throw 'FFmpeg install failed' }
+            $env:Path = "$env:ChocolateyInstall\bin;$env:Path"
+          }
+          $ffmpeg = (Get-Command ffmpeg -ErrorAction Stop).Source
+          $stage = Join-Path $env:RUNNER_TEMP 'rtsp-fixture'
+          New-Item -Path $stage -ItemType Directory -Force | Out-Null
+          $mtxZip = Join-Path $stage 'mediamtx.zip'
+          curl.exe -fLsS --max-time 90 'https://github.com/bluenviron/mediamtx/releases/download/v1.22.1/mediamtx_v1.22.1_windows_amd64.zip' -o $mtxZip
+          if ($LASTEXITCODE) { throw 'MediaMTX download failed' }
+          if ((Get-FileHash -Algorithm SHA256 $mtxZip).Hash.ToLower() -ne '6e089bab90e6bc95ac1493665935c27c6f0c317df085785f14ed704c366b80a2') { throw 'MediaMTX checksum mismatch' }
+          Expand-Archive -Path $mtxZip -DestinationPath $stage -Force
+          @'
+          logLevel: info
+          rtsp: true
+          rtspAddress: 127.0.0.1:18554
+          rtspTransports: [tcp]
+          rtmp: false
+          hls: false
+          webrtc: false
+          srt: false
+          paths:
+            north:
+            south:
+          '@ | Set-Content (Join-Path $stage 'local.yml') -Encoding utf8
+          $jobs = @()
+          try {
+            $jobs += Start-Process -FilePath (Join-Path $stage 'mediamtx.exe') -ArgumentList 'local.yml' -WorkingDirectory $stage -RedirectStandardOutput (Join-Path $stage 'rtsp.log') -PassThru
+            $ready = $false
+            for($j=0; $j -lt 20; $j++) {
+              Start-Sleep -Milliseconds 300
+              if ((Get-Content (Join-Path $stage 'rtsp.log') -ErrorAction SilentlyContinue) -match 'listener opened') {$ready=$true; break}
+            }
+            if (!$ready) {throw 'RTSP fixture did not start'}
+            foreach($v in @(@('north','testsrc2'),@('south','smptebars'))) {
+              $slug=$v[0]; $pattern=$v[1]
+              $line = "-nostdin -hide_banner -loglevel error -re -f lavfi -i ${pattern}=s=384x216:r=12 -an -c:v libx264 -threads 1 -preset ultrafast -tune zerolatency -g 12 -pix_fmt yuv420p -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:18554/$slug"
+              $jobs += Start-Process -FilePath $ffmpeg -ArgumentList $line -RedirectStandardError (Join-Path $stage "$slug.log") -WorkingDirectory $stage -PassThru
+            }
+            $ready = $false
+            for($j=0; $j -lt 30; $j++) {
+              Start-Sleep -Milliseconds 350
+              $log=Get-Content (Join-Path $stage 'rtsp.log') -Raw
+              if ($log -match "publishing to path 'north'" -and $log -match "publishing to path 'south'") {$ready=$true; break}
+            }
+            if (!$ready) {throw 'Both RTSP publishers were not observed'}
+            $p=Start-Process -FilePath (Resolve-Path build/ONVIF-Camera-Wall.exe) -ArgumentList '--play-smoke play-smoke.json rtsp://127.0.0.1:18554/north rtsp://127.0.0.1:18554/south' -WorkingDirectory (Get-Location) -PassThru
+            if (!$p.WaitForExit(50000)) {$p.Kill(); throw 'Playback test timed out'}
+            Get-Content play-smoke.json
+            if($p.ExitCode -ne 0) {throw "Playback test exit $($p.ExitCode)"}
+          } finally {
+            Get-Content (Join-Path $stage '*.log') -ErrorAction SilentlyContinue
+            $jobs | Stop-Process -Force -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: ONVIF-Windows-x64
+          path: |
+            build/ONVIF-Camera-Wall.exe
+            ui-smoke.json
+            play-smoke.json
+          if-no-files-found: error
