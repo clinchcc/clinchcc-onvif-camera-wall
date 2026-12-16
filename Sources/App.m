@@ -169,7 +169,7 @@ static void quad(NSColor *c, NSPoint a, NSPoint b, NSPoint d, NSPoint e){
 - (void)setupMenu {
     NSMenu *main=[NSMenu new];NSMenuItem *app=[NSMenuItem new];[main addItem:app];
     NSMenu *menu=[[NSMenu alloc]initWithTitle:@"ONVIF 摄像墙"];app.submenu=menu;NSApp.mainMenu=main;
-    for(NSArray *entry in @[@[@"关于 ONVIF 摄像墙",NSStringFromSelector(@selector(about:)),@""],@[@"访问 lvruan.com",NSStringFromSelector(@selector(website:)),@""],@[@"下载 Apple Silicon VLC",NSStringFromSelector(@selector(getVLC:)),@""],@[@"退出 ONVIF 摄像墙",NSStringFromSelector(@selector(terminate:)),@"q"]]){
+    for(NSArray *entry in @[@[@"关于 ONVIF 摄像墙",NSStringFromSelector(@selector(about:)),@""],@[@"访问 lvruan.com",NSStringFromSelector(@selector(website:)),@""],@[@"下载 Apple Silicon VLC",NSStringFromSelector(@selector(getVLC:)),@""],@[@"检查 VLC 播放引擎",NSStringFromSelector(@selector(checkVLC:)),@""],@[@"退出 ONVIF 摄像墙",NSStringFromSelector(@selector(terminate:)),@"q"]]){
         SEL sel=NSSelectorFromString(entry[1]);
         NSMenuItem *item=[[NSMenuItem alloc]initWithTitle:entry[0] action:sel keyEquivalent:entry[2]];item.target=sel==@selector(terminate:) ? NSApp : self;
         [menu addItem:item];
@@ -180,8 +180,9 @@ static void quad(NSColor *c, NSPoint a, NSPoint b, NSPoint d, NSPoint e){
 }
 - (void)website:(id)sender { [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"https://lvruan.com/"]]; }
 - (void)getVLC:(id)sender { [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"https://www.videolan.org/vlc/download-macosx.html"]]; }
+- (void)checkVLC:(id)sender { alert(@"VLC 播放引擎", [Playback diagnostic]); [self layout]; }
 - (void)about:(id)sender {
-    NSAlert *a=[NSAlert new];a.messageText=@"ONVIF 摄像墙 · 1.0";
+    NSAlert *a=[NSAlert new];a.messageText=[NSString stringWithFormat:@"ONVIF 摄像墙 · %@",[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"1.0.1"];
     a.informativeText=@"作者：lvruan.com\nApple Silicon · 本地多路摄像监看";
     [a addButtonWithTitle:@"好"];[a addButtonWithTitle:@"访问 lvruan.com"];
     if([a runModal]==NSAlertSecondButtonReturn)[self website:nil];
@@ -226,7 +227,7 @@ static void quad(NSColor *c, NSPoint a, NSPoint b, NSPoint d, NSPoint e){
     frame(self.summary,16,8,MAX(w-132,80),18);frame(self.credit,w-96,8,88,18);
     self.add.enabled=self.cameras.count<maxCameras;
     NSUInteger n=self.cameras.count;
-    if(!n){self.summary.stringValue=[Playback available]?@"播放引擎就绪 · 局域网连接":@"未找到 Apple Silicon VLC 3.x · 菜单可打开官方下载";return;}
+    if(!n){self.summary.stringValue=[Playback available]?@"播放引擎就绪 · 局域网连接":@"VLC 播放引擎未就绪 · 应用菜单 → 检查 VLC 播放引擎";return;}
     NSUInteger cols=n<2?1:(n<=4?2:(n<=9?3:4)),rows=(n+cols-1)/cols;
     CGFloat gap=8,tw=(NSWidth(self.tiles.bounds)-(cols-1)*gap)/cols,th=(NSHeight(self.tiles.bounds)-(rows-1)*gap)/rows;
     for(NSUInteger i=0;i<n;i++){
@@ -313,7 +314,7 @@ static void quad(NSColor *c, NSPoint a, NSPoint b, NSPoint d, NSPoint e){
     if(self.shuttingDown || t.paused)return;
     NSUInteger checked=++t.epoch;
     [t.player stop];t.searching=NO;t.since=NSDate.date;t.triedFallback=NO;
-    if(![Playback available]){t.state.stringValue=@"缺少 VLC 3.x";t.paused=YES;t.pause.title=@"▶";return;}
+    if(![Playback available]){t.state.stringValue=@"VLC 未就绪";t.state.toolTip=[Playback diagnostic];t.paused=YES;t.pause.title=@"▶";return;}
     NSString *pass=VaultGet(t.data[@"id"]);
     NSURL *on=deviceAddress(t.data[@"endpoint"]);
     NSURL *fallback=[ONVIF safeURL:t.data[@"rtsp"] protocols:@[@"rtsp",@"rtsps"]];
