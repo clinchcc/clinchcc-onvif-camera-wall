@@ -62,6 +62,7 @@ jobs:
           hls: false
           webrtc: false
           srt: false
+          moq: false
           paths:
             north:
             south:
@@ -72,7 +73,7 @@ jobs:
             $ready = $false
             for($j=0; $j -lt 20; $j++) {
               Start-Sleep -Milliseconds 300
-              if ((Get-Content (Join-Path $stage 'rtsp.log') -ErrorAction SilentlyContinue) -match 'listener opened') {$ready=$true; break}
+              if ((Get-Content (Join-Path $stage 'rtsp.log') -ErrorAction SilentlyContinue) -match '127\.0\.0\.1:18554') {$ready=$true; break}
             }
             if (!$ready) {throw 'RTSP fixture did not start'}
             foreach($v in @(@('north','testsrc2'),@('south','smptebars'))) {
