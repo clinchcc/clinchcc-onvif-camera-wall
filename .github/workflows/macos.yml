@@ -9,7 +9,7 @@ jobs:
   build:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
       - run: bash build.sh
       - name: Validate ONVIF via native arm64 probe
         run: |
@@ -22,7 +22,20 @@ jobs:
           done
           ./build/onvif-probe --auth
       - run: ditto -c -k --keepParent "build/ONVIF Camera Wall.app" "ONVIF-Wall-arm64.zip"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: ONVIF-Wall-arm64
           path: ONVIF-Wall-arm64.zip
+
+      - name: Render publishing screenshots in AppKit
+        timeout-minutes: 2
+        run: |
+          xcrun clang -arch arm64 -mmacosx-version-min=14.0 -fobjc-arc -fblocks -DWALL_CAPTURE=1 Sources/{ONVIF,Playback,Vault,App}.m -framework Cocoa -framework QuartzCore -framework IOKit -framework Security -o build/onvif-capture
+          build/onvif-capture --capture-demo ./ONVIF-Camera-Wall-4-Views.png
+          build/onvif-capture --capture-demo --two ./ONVIF-Camera-Wall-2-Views.png
+          sips -g pixelWidth -g pixelHeight ./ONVIF-Camera-Wall-*-Views.png
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: ONVIF-Wall-Screenshots
+          path: ONVIF-Camera-Wall-*-Views.png
+          if-no-files-found: error

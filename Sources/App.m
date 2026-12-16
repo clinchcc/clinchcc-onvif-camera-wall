@@ -6,6 +6,7 @@
 #import "Vault.h"
 static const NSUInteger maxCameras=16;
 static NSUserDefaults *settings(void){
+    if([NSProcessInfo.processInfo.arguments containsObject:@"--capture-demo"]) { static NSUserDefaults *demo; if(!demo)demo=[[NSUserDefaults alloc] initWithSuiteName:@"com.lvruan.onvif-wall.capture"]; return demo; }
     if([NSProcessInfo.processInfo.arguments containsObject:@"--ui-smoke"] || [NSProcessInfo.processInfo.arguments containsObject:@"--play-smoke"]) {
         static NSUserDefaults *isolated; if(!isolated)isolated=[[NSUserDefaults alloc] initWithSuiteName:@"com.lvruan.onvif-wall.smoke"]; return isolated;
     }
@@ -62,6 +63,47 @@ static void alert(NSString *headline, NSString *details){
     for(NSButton *b in @[self.remove ?: [NSButton new],self.edit ?: [NSButton new],self.refresh ?: [NSButton new],self.pause ?: [NSButton new]]){frame(b,w-30-27*i,4,26,22);i++;}
 }
 @end
+
+#if WALL_CAPTURE
+static void quad(NSColor *c, NSPoint a, NSPoint b, NSPoint d, NSPoint e){
+    [c setFill];NSBezierPath *p=[NSBezierPath bezierPath];[p moveToPoint:a];[p lineToPoint:b];[p lineToPoint:d];[p lineToPoint:e];[p closePath];[p fill];
+}
+@interface CaptureScene : NSView
+@property NSUInteger cameraIndex;
+@end
+@implementation CaptureScene
+- (void)drawRect:(NSRect)dirty {
+    CGFloat w=self.bounds.size.width,h=self.bounds.size.height;
+    NSArray *tones=@[@[@0.19,@0.36,@0.45],@[@0.26,@0.38,@0.31],@[@0.32,@0.31,@0.44],@[@0.43,@0.34,@0.24]];
+    NSArray *t=tones[self.cameraIndex%tones.count];
+    CGFloat r=[t[0] doubleValue],g=[t[1] doubleValue],b=[t[2] doubleValue];
+    NSColor *(^mix)(CGFloat)=^NSColor *(CGFloat k){return [NSColor colorWithSRGBRed:r*k green:g*k blue:b*k alpha:1];};
+    [[[NSGradient alloc] initWithStartingColor:mix(.40) endingColor:mix(1.15)] drawInRect:self.bounds angle:90];
+    quad(mix(.6),NSMakePoint(0,0),NSMakePoint(w,0),NSMakePoint(w*.67,h*.42),NSMakePoint(w*.36,h*.42));
+    quad(mix(.76),NSMakePoint(0,0),NSMakePoint(w*.36,h*.42),NSMakePoint(w*.36,h*.78),NSMakePoint(0,h));
+    quad(mix(.53),NSMakePoint(w,0),NSMakePoint(w,h),NSMakePoint(w*.67,h*.78),NSMakePoint(w*.67,h*.42));
+    quad(mix(.83),NSMakePoint(w*.36,h*.42),NSMakePoint(w*.67,h*.42),NSMakePoint(w*.67,h*.78),NSMakePoint(w*.36,h*.78));
+    [mix(.45) setFill];NSRectFill(NSMakeRect(w*.47,h*.42,w*.11,h*.24));
+    for(int j=0;j<5;j++){
+        CGFloat y=h*(.07+j*.068);[mix(.7+j*.023) setFill];
+        NSRectFill(NSMakeRect(w*(.05+j*.055),y,w*(.9-j*.11),1.1));
+    }
+    for(int j=0;j<3;j++){
+        CGFloat x=w*(.065+.075*j);
+        [mix(.92) setFill];NSRectFill(NSMakeRect(x,h*(.40+.04*j),w*.053,h*(.31-.033*j)));
+    }
+    for(int j=0;j<4;j++){
+        CGFloat x=w*(.72+.066*j);[mix(1.1) setFill];
+        NSRectFill(NSMakeRect(x,h*(.43-.048*j),w*.035,h*(.12+.051*j)));
+    }
+    [mix(1.66) setFill]; NSRectFill(NSMakeRect(w*.43,h*.82,w*.17,2.0));
+    NSDictionary *meta=@{NSFontAttributeName:[NSFont monospacedSystemFontOfSize:10 weight:NSFontWeightMedium],NSForegroundColorAttributeName:[NSColor colorWithWhite:.93 alpha:.9]};
+    [[NSString stringWithFormat:@"DEMO  /  CAM %02lu",(unsigned long)self.cameraIndex+1] drawAtPoint:NSMakePoint(12,h-20) withAttributes:meta];
+    [@"SIMULATED FEED" drawAtPoint:NSMakePoint(12,9) withAttributes:meta];
+}
+@end
+#endif
+
 @interface Wall : NSObject <NSApplicationDelegate,NSWindowDelegate>
 @property(nonatomic,strong) NSWindow *window;
 @property(nonatomic,strong) NSView *tiles;
@@ -119,6 +161,9 @@ static void alert(NSString *headline, NSString *details){
         [self uiSmoke];return;
     }
     if([[NSProcessInfo processInfo].arguments containsObject:@"--play-smoke"]){[self playSmoke];return;}
+#if WALL_CAPTURE
+    if([NSProcessInfo.processInfo.arguments containsObject:@"--capture-demo"]){[self captureDemo];return;}
+#endif
     if(self.cameras.count)[self refreshAll:nil];
 }
 - (void)setupMenu {
@@ -358,6 +403,36 @@ static void alert(NSString *headline, NSString *details){
         }
     }];
 }
+#if WALL_CAPTURE
+- (void)captureDemo {
+    NSArray *argv=NSProcessInfo.processInfo.arguments;
+    NSUInteger channels=[argv containsObject:@"--two"]?2:4;
+    NSArray *labels=@[@"入口",@"车库",@"庭院",@"走廊"];
+    if(self.cameras.count || argv.count<3)exit(9);
+    [self.window setContentSize:NSMakeSize(1152,760)];
+    for(NSUInteger i=0;i<channels;i++) {
+        [self insertCamera:[@{@"id":[NSString stringWithFormat:@"demo-%lu",(unsigned long)i],@"name":labels[i]} mutableCopy]];
+        Tile *t=self.cameras.lastObject;
+        t.state.stringValue=@"演示画面";
+        CaptureScene *scene=[[CaptureScene alloc] initWithFrame:t.video.bounds];
+        scene.cameraIndex=i;scene.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
+        [t.video addSubview:scene];
+    }
+    [self layout];
+    [self.window.contentView layoutSubtreeIfNeeded];
+    [self.window displayIfNeeded];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,350*NSEC_PER_MSEC),dispatch_get_main_queue(), ^{
+        NSView *v=self.window.contentView.superview ?: self.window.contentView;
+        [v layoutSubtreeIfNeeded];
+        NSBitmapImageRep *b=[v bitmapImageRepForCachingDisplayInRect:v.bounds];
+        [v cacheDisplayInRect:v.bounds toBitmapImageRep:b];
+        NSData *d=[b representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        if(!d || ![d writeToFile:argv.lastObject atomically:YES])exit(10);
+        NSLog(@"Captured AppKit window %ld × %ld",(long)b.pixelsWide,(long)b.pixelsHigh);
+        exit(0);
+    });
+}
+#endif
 - (void)uiSmoke {
     // Invoked only by the local/CI smoke harness (never opens a camera).
     BOOL priorPin=[settings() boolForKey:@"pin"],priorLock=[settings() boolForKey:@"lock"];
