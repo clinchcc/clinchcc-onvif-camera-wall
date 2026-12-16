@@ -1,0 +1,54 @@
+name: Diagnose Apple Silicon VLC
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/vlc-diagnostic.yml', 'Sources/Playback.*', 'build.sh']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+      - name: Install stock VLC from VideoLAN
+        run: |
+          url=https://downloads.videolan.org/videolan/vlc/3.0.24/macosx/vlc-3.0.24-arm64.dmg
+          curl -fLsS --max-time 90 "$url" -o /tmp/vlc-3.0.24-arm64.dmg
+          cd /tmp
+          curl -fLsS --max-time 20 "$url.sha256" | shasum -a 256 -c
+          hdiutil attach -readonly -nobrowse /tmp/vlc-3.0.24-arm64.dmg -mountpoint /tmp/vlc-stock
+          sudo ditto /tmp/vlc-stock/VLC.app /Applications/VLC.app
+          hdiutil detach /tmp/vlc-stock
+          /usr/bin/file /Applications/VLC.app/Contents/MacOS/{VLC,lib/libvlc.5.dylib}
+          /usr/bin/otool -L /Applications/VLC.app/Contents/MacOS/lib/libvlc.5.dylib
+      - name: Reproduce libVLC initialization
+        run: |
+          cat > /tmp/vlctest.c <<'EOF'
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <dlfcn.h>
+          int main() {
+            setenv("VLC_PLUGIN_PATH","/Applications/VLC.app/Contents/MacOS/plugins",1);
+            void *h=dlopen("/Applications/VLC.app/Contents/MacOS/lib/libvlc.5.dylib",RTLD_NOW|RTLD_LOCAL);
+            if(!h){fprintf(stderr,"dlopen: %s\n",dlerror());return 2;}
+            const char *names[]={"libvlc_get_version","libvlc_new","libvlc_release","libvlc_log_unset","libvlc_media_new_location","libvlc_media_add_option","libvlc_media_release","libvlc_media_player_new","libvlc_media_player_set_media","libvlc_media_player_set_nsobject","libvlc_media_player_play","libvlc_media_player_stop","libvlc_media_player_release","libvlc_media_player_get_state",NULL};
+            for (int i=0;names[i];i++) printf("%s -> %s\n",names[i],dlsym(h,names[i])?"ok":"missing");
+            const char *(*version)(void)=dlsym(h,"libvlc_get_version");
+            void *(*start)(int,const char* const*)=dlsym(h,"libvlc_new");
+            void (*release)(void*)=dlsym(h,"libvlc_release");
+            if(!start || !version || !release)return 3;
+            printf("VLC version: %s\n",version());fflush(stdout);
+            const char *flags[]={"--quiet","--no-video-title-show","--no-audio","--no-video-deco","--no-disable-screensaver","--vout=macosx","--rtsp-tcp","--network-caching=400","--no-osd"};
+            for(int j=0;j<=9;j++){void *inst=start(j,flags);printf("libvlc_new %d %s = %s\n",j,j?flags[j-1]:"baseline",inst?"ok":"failed");fflush(stdout);if(inst)release(inst);}
+            return 0;
+          }
+          clang -arch arm64 /tmp/vlctest.c -Wl,-rpath,/Applications/VLC.app/Contents/MacOS/lib -o /tmp/vlctest
+          /tmp/vlctest
+      - name: Verify actual application loads VLC
+        run: |
+          bash build.sh
+          result=$("build/ONVIF Camera Wall.app/Contents/MacOS/ONVIFWall" --ui-smoke)
+          echo "$result"
+          grep -q 'libvlc=1' <<<"$result"
