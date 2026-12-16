@@ -1,0 +1,28 @@
+name: Build Apple Silicon .app
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: bash build.sh
+      - name: Validate ONVIF via native arm64 probe
+        run: |
+          python3 tests/mock_onvif.py --auth --fallback --advertise-host 192.0.2.17 >/tmp/onvif-mock.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" || true' EXIT
+          for try in {1..40}; do
+            if grep -q http /tmp/onvif-mock.log; then break; fi
+            sleep .2
+          done
+          ./build/onvif-probe --auth
+      - run: ditto -c -k --keepParent "build/ONVIF Camera Wall.app" "ONVIF-Wall-arm64.zip"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ONVIF-Wall-arm64
+          path: ONVIF-Wall-arm64.zip
