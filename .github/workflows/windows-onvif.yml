@@ -97,6 +97,20 @@ jobs:
             if (!$p.WaitForExit(50000)) {$p.Kill(); throw 'Playback test timed out'}
             Get-Content play-smoke.json
             if($p.ExitCode -ne 0) {throw "Playback test exit $($p.ExitCode)"}
+            $python = (Get-Command python -ErrorAction Stop).Source
+            Remove-Item hold-rtsp.fixture -ErrorAction SilentlyContinue
+            $proxyLog = Join-Path $stage 'freeze-proxy.log'
+            $jobs += Start-Process -FilePath $python -ArgumentList 'tests/freeze_proxy.py hold-rtsp.fixture' -WorkingDirectory (Get-Location) -RedirectStandardOutput $proxyLog -PassThru
+            $ready = $false
+            for($j=0; $j -lt 25; $j++) {
+              Start-Sleep -Milliseconds 200
+              if ((Get-Content $proxyLog -ErrorAction SilentlyContinue) -contains 'ready') {$ready=$true; break}
+            }
+            if (!$ready) {throw 'Stall proxy not ready'}
+            $p=Start-Process -FilePath (Resolve-Path build/ONVIF-Camera-Wall.exe) -ArgumentList '--freeze-smoke freeze-smoke.json rtsp://127.0.0.1:18555/north rtsp://127.0.0.1:18554/south hold-rtsp.fixture' -WorkingDirectory (Get-Location) -PassThru
+            if (!$p.WaitForExit(70000)) {$p.Kill(); throw 'Stall recovery test timed out'}
+            Get-Content freeze-smoke.json
+            if($p.ExitCode -ne 0) {throw "Stall recovery test exit $($p.ExitCode)"}
           } finally {
             Get-Content (Join-Path $stage '*.log') -ErrorAction SilentlyContinue
             $jobs | Stop-Process -Force -ErrorAction SilentlyContinue
@@ -110,4 +124,5 @@ jobs:
             ui-smoke-*.json
             ui-smoke-*.png
             play-smoke.json
+            freeze-smoke.json
           if-no-files-found: error

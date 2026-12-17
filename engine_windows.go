@@ -164,7 +164,7 @@ func vlcLoad() (*Engine, error) {
 			continue
 		}
 		a := &Engine{h: lib, f: map[string]uintptr{}, Path: d}
-		names := []string{"new", "release", "get_version", "media_new_location", "media_add_option", "media_release", "media_player_new", "media_player_set_media", "media_player_set_hwnd", "media_player_play", "media_player_stop", "media_player_get_state", "media_player_release", "media_player_has_vout", "log_unset"}
+		names := []string{"new", "release", "get_version", "media_new_location", "media_add_option", "media_release", "media_get_stats", "media_player_get_media", "media_player_new", "media_player_set_media", "media_player_set_hwnd", "media_player_play", "media_player_stop", "media_player_get_state", "media_player_release", "media_player_has_vout", "log_unset"}
 		valid := true
 		for _, n := range names {
 			u, _ := syscall.BytePtrFromString("libvlc_" + n)
@@ -195,7 +195,7 @@ func vlcLoad() (*Engine, error) {
 			kernel.NewProc("FreeLibrary").Call(lib)
 			continue
 		}
-		args := []string{"--quiet", "--no-video-title-show", "--no-audio", "--no-video-deco", "--no-disable-screensaver", "--no-osd", "--no-stats"}
+		args := []string{"--quiet", "--no-video-title-show", "--no-audio", "--no-video-deco", "--no-disable-screensaver", "--no-osd", "--stats"}
 		ptr := make([]*byte, len(args))
 		for i, s := range args {
 			ptr[i], _ = syscall.BytePtrFromString(s)
@@ -245,6 +245,23 @@ func (a *Engine) open(u *url.URL, user, pass string, hwnd uintptr) (uintptr, err
 	}
 	return p, nil
 }
+
+// libvlc_media_stats_t in VLC 3: fourteen consecutive 32-bit ints/floats.
+// media_player_get_media returns a retained reference, released after reading.
+func (a *Engine) frameStats(p uintptr) (uint32, uint32, bool) {
+	m := a.call("media_player_get_media", p)
+	if m == 0 {
+		return 0, 0, false
+	}
+	defer a.call("media_release", m)
+	var s [14]uint32
+	r, _, _ := syscall.SyscallN(a.f["media_get_stats"], m, uintptr(unsafe.Pointer(&s[0])))
+	if int32(r) == 0 {
+		return 0, 0, false
+	}
+	return s[8], s[6], true
+}
+
 func (a *Engine) stop(p uintptr) {
 	if p != 0 {
 		a.call("media_player_stop", p)
