@@ -1,0 +1,69 @@
+name: Publish camera wall v1.0.3
+on:
+  push:
+    branches: [release-v1.0.3-assets]
+    paths: [".github/workflows/publish-v1.0.3.yml"]
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: camera-wall-release-v1.0.3
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'clinchcc/clinchcc-onvif-camera-wall'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: clinchcc/clinchcc-onvif-camera-wall
+    steps:
+      - name: Verify the exact tested archives and publish
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work assets
+          if gh release view v1.0.3 >/dev/null 2>&1; then
+            echo "Release tag already exists; not overwriting"
+            exit 1
+          fi
+          gh release download v1.0.2 --pattern ONVIF-Camera-Wall-1.0.1-Mac-arm64.zip --dir assets
+          echo '71d146695673f555f0d770c376887760fa635236348d04d41816b748976ce7d2  assets/ONVIF-Camera-Wall-1.0.1-Mac-arm64.zip' | sha256sum -c
+          gh api repos/$GH_REPO/actions/artifacts/17066047004/zip > work/windows-artifact.zip
+          echo '12cee80d0dfb211123029f6762b2464bbff419eacc8c90a6c0d044a8a290afb6  work/windows-artifact.zip' | sha256sum -c
+          unzip -tq assets/ONVIF-Camera-Wall-1.0.1-Mac-arm64.zip
+          unzip -p assets/ONVIF-Camera-Wall-1.0.1-Mac-arm64.zip 'ONVIF Camera Wall.app/Contents/MacOS/ONVIFWall' > work/ONVIFWall
+          file work/ONVIFWall | grep -F 'Mach-O 64-bit arm64'
+          for lang in en zh; do
+            unzip -p work/windows-artifact.zip "ui-smoke-$lang.json" | grep -F 'top=true lock=true display=true release=true dpapi=true vlc=true portrait=true form=true cue=true icon=true locale=true'
+          done
+          unzip -p work/windows-artifact.zip play-smoke.json | grep -F 'two simultaneous RTSP video outputs active'
+          unzip -p work/windows-artifact.zip build/ONVIF-Camera-Wall.exe > work/ONVIF-Camera-Wall.exe
+          file work/ONVIF-Camera-Wall.exe | grep -E 'PE32\+.*GUI.*x86-64'
+          (cd work && zip -q ../assets/ONVIF-Camera-Wall-1.1-Windows-x64.zip ONVIF-Camera-Wall.exe)
+          (cd assets && sha256sum *.zip > SHA256SUMS.txt)
+          cat > notes.md <<'EOF'
+          ## English
+          **New in Windows 1.1:** A cleaner camera wall with a new app icon. The setup form opens only when you choose Add Camera or Edit and includes example ONVIF and RTSP addresses. Optional launch at Windows sign-in is off by default. The app follows the Windows display language: Chinese for Chinese, English otherwise. Dual-feed portrait stacking and standard Windows maximize are retained; the separate Fit Width button was removed. The macOS binary is unchanged.
+
+          Local multi-camera monitoring over ONVIF Media 1 or RTSP. Add up to 16 feeds in the interface, keep the window on top, lock its position/size, or prevent idle display sleep. Actual stream capacity depends on your camera, network and hardware.
+
+          - **Mac 1.0.1:** macOS 14+ / Apple Silicon (ARM64). Unzip and open the app. Requires [VLC 3.x for Apple Silicon or Universal](https://www.videolan.org/vlc/download-macosx.html) in Applications. The app is ad-hoc signed and not Apple-notarized.
+          - **Windows 1.1:** Windows 10/11 x64. Unzip and run the EXE. Requires [VLC 3.x for Windows x64](https://www.videolan.org/vlc/download-windows.html). The EXE is unsigned and may show an unknown-publisher warning. [Windows instructions and source](https://github.com/clinchcc/clinchcc-onvif-camera-wall/tree/bf9d01cb8518c2bf91386c0830db2d4f861378f8).
+          - If ONVIF does not work but direct RTSP does, leave ONVIF blank and use the working RTSP URL. Enter camera credentials in the app’s separate fields. VLC is not bundled. `SHA256SUMS.txt` contains the downloads' checksums.
+
+          ## 简体中文
+          **Windows 1.1 新增：**更新界面和应用图标。添加或编辑摄像头时才展开表单，地址栏提供 ONVIF 与 RTSP 格式示例。登录 Windows 时自动启动可选，默认关闭。自动跟随 Windows 显示语言：中文系统显示中文，其余显示英文。保留双路竖屏上下排列和普通窗口最大化，移除独立的「铺满宽度」按钮。Mac 安装包不变。
+
+          本地多路摄像头播放器，支持 ONVIF Media 1 和直连 RTSP，最多可添加 16 路，支持窗口置顶、锁定位置／大小和防闲置熄屏。实际并发取决于摄像头、网络和电脑。
+
+          - **Mac 1.0.1：**macOS 14+／Apple Silicon，解压后打开应用。需将 [Apple Silicon 或 Universal 版 VLC 3.x](https://www.videolan.org/vlc/download-macosx.html) 放入「应用程序」。本版为临时签名，未经 Apple 公证。
+          - **Windows 1.0：**Windows 10/11 x64，解压后运行 EXE。需 [Windows x64 版 VLC 3.x](https://www.videolan.org/vlc/download-windows.html)。EXE 未签名，系统可能提示未知发布者。[Windows 说明及源码](https://github.com/clinchcc/clinchcc-onvif-camera-wall/tree/bf9d01cb8518c2bf91386c0830db2d4f861378f8)。
+          - ONVIF 不通但 RTSP 能播时，可留空 ONVIF 栏，使用已跑通的 RTSP 地址。摄像头账号密码请填独立字段。下载包不含 VLC，校验值见 `SHA256SUMS.txt`。
+
+          **Author / 作者:** [lvruan.com](https://lvruan.com/)  
+          **Acknowledgments / 致谢:** [CWYZ.COM](https://cwyz.com/) for Skill support / 感谢提供 Skill 支持；[FootageGen](https://footagegen.com/) for free test footage / 感谢提供免费测试素材（其自有 1080p 素材按 [CC BY 4.0](https://footagegen.com/license) 授权）。No footage is included / 发布包不包含测试素材。
+          EOF
+          gh release create v1.0.3 assets/*.zip assets/SHA256SUMS.txt --draft --target 'e1dc8c6a8465f50976e38816b26f414499dd77ae' --title 'ONVIF Camera Wall | macOS 1.0.1 & Windows 1.1' --notes-file notes.md
+          gh release edit v1.0.3 --draft=false --latest
+          gh release view v1.0.3 --json url,isDraft,tagName,assets
