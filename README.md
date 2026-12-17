@@ -2,6 +2,8 @@
 
 **English** · [简体中文](README.zh-CN.md) · [Windows x64](https://github.com/clinchcc/clinchcc-onvif-camera-wall/tree/windows-onvif-build)
 
+**Download:** [macOS ARM64 and Windows x64 builds](https://github.com/clinchcc/clinchcc-onvif-camera-wall/releases/latest)
+
 ONVIF Camera Wall is a local desktop viewer for multiple IP cameras. Add up to 16 camera feeds to one window, keep the window on top, lock its position and size, or prevent idle display sleep while monitoring. No cloud account is required. The feed limit is a UI limit, not a guarantee of 16 simultaneous 4K streams.
 
 | Platform | Requirements | Source |
