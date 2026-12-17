@@ -16,7 +16,7 @@ Local multi-camera monitoring for **Windows 10/11 x64**. Add up to 16 camera fee
 
 [View the two-camera layout](docs/screenshots/macos-two-camera.png)
 
-If a feed has already started and VLC stops reporting new frames for about 10 seconds, that tile shows a stall warning and reconnects automatically. Other feeds keep playing. A static scene does not trigger the warning if frames are still arriving. Repeated images that the camera continues sending as new frames cannot be distinguished from a still scene.
+If a feed has already started and VLC stops reporting new frames for about 8 seconds, that tile shows a stall warning and reconnects automatically. Other feeds keep playing. A static scene does not trigger the warning if frames are still arriving. Repeated images that the camera continues sending as new frames cannot be distinguished from a still scene.
 
 ## Quick start
 

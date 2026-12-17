@@ -13,8 +13,8 @@ func TestFrameWatch(t *testing.T) {
 			t.Fatal("still scene with arriving frames treated as frozen")
 		}
 	}
-	for i := 40; i <= 49; i++ {
-		if got := w.observe(base.Add(time.Duration(i)*time.Second), 40, uint32(i+4), true); got != (i == 49) {
+	for i := 40; i <= 47; i++ {
+		if got := w.observe(base.Add(time.Duration(i)*time.Second), 40, uint32(i+4), true); got != (i == 47) {
 			t.Fatalf("stall at t=%d: %v", i, got)
 		}
 	}
@@ -37,8 +37,8 @@ func TestFrameWatchDecoderFallback(t *testing.T) {
 			t.Fatal("no established counters")
 		}
 	}
-	for i := 15; i <= 25; i++ {
-		if got := w.observe(base.Add(time.Duration(i)*time.Second), 0, 1, true); got != (i == 25) {
+	for i := 15; i <= 23; i++ {
+		if got := w.observe(base.Add(time.Duration(i)*time.Second), 0, 1, true); got != (i == 23) {
 			t.Fatalf("decoder stall at t=%d: %v", i, got)
 		}
 	}

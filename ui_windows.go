@@ -369,6 +369,9 @@ func collect() {
 		for _, t := range tiles {
 			if t.id == p.id && t.gen == p.gen {
 				t.status = p.s
+				if freezeTest && len(freezeTrace) < 100 {
+					freezeTrace = append(freezeTrace, fmt.Sprintf("%d: %s", t.id, p.s))
+				}
 				caption(t)
 			}
 		}
@@ -443,7 +446,7 @@ func reopen(t *tile) {
 									framesSeen.Store(k, true)
 								}
 								if watch.observe(now, displayed, decoded, valid) {
-									err = errors.New(tr("画面卡住：10 秒没有新帧", "Video stalled: no new frames for 10 s"))
+									err = errors.New(tr("画面卡住：8 秒没有新帧", "Video stalled: no new frames for 8 s"))
 									report(k, j, tr("画面卡住，正在自动重连…", "Video stalled; reconnecting automatically…"))
 									break run
 								}
@@ -811,6 +814,7 @@ func mainProc(w uintptr, m uint32, a, b uintptr) uintptr {
 var freezeTest bool
 var deadline time.Time
 var freezeSeen bool
+var freezeTrace []string
 var framesSeen sync.Map // native fixture advances only after real stats have been observed
 var sustained int
 
@@ -864,7 +868,7 @@ func probeTick() {
 			if !freezeTest {
 				writeSmoke("OK: two simultaneous RTSP video outputs active; VLC presentation counters advancing", true)
 			} else if freezeSeen {
-				writeSmoke("OK: 10-second frame stall detected; affected feed recovered; second feed stayed playing", true)
+				writeSmoke("OK: 8-second frame stall detected; affected feed recovered; second feed stayed playing", true)
 			} else {
 				if _, err := os.Stat(os.Args[5]); os.IsNotExist(err) {
 					if err := os.WriteFile(os.Args[5], []byte("pause first session"), 0600); err != nil {
@@ -878,6 +882,9 @@ func probeTick() {
 		s := diag(engine, engerr)
 		for _, t := range tiles {
 			s += " / " + t.status
+		}
+		if freezeTest {
+			s += " / freezeSeen=" + strconv.FormatBool(freezeSeen) + " / " + strings.Join(freezeTrace, "; ")
 		}
 		writeSmoke("FAIL: "+s, false)
 	}

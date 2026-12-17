@@ -2,7 +2,7 @@ package main
 
 import "time"
 
-const frameStall = 10 * time.Second
+const frameStall = 8 * time.Second
 
 // Each instance belongs to one session. Frame counters intentionally do not
 // compare pixels: a completely still scene still produces video frames.
