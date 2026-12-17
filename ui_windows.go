@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -39,6 +40,9 @@ type wclass struct {
 }
 type tile struct {
 	root, video, label, edit, remove uintptr
+	grip, rowButton, focusButton uintptr
+	crop, applied atomic.Uint64
+	hidden atomic.Bool
 	id, gen                          int
 	cancel                           context.CancelFunc
 	done                             chan struct{}
@@ -330,6 +334,7 @@ func submit() {
 		insert(c)
 		editing = len(tiles) - 1
 	} else {
+		c.OwnRow = tiles[editing].camera.OwnRow
 		tiles[editing].camera = c
 	}
 	t := tiles[editing]
@@ -344,11 +349,15 @@ func insert(c Camera) {
 	seq++
 	t := &tile{camera: c, status: tr("待连接", "Waiting"), id: seq}
 	t.root = wnd("WallTile", "", wsChild|wsVisible|0x2000000, hwnd, 0)
-	t.video = wnd("WallVideo", "", wsChild|wsVisible|0x4000000, t.root, 0)
+	t.video = wnd("WallVideo", "", wsChild|wsVisible|0x04000000, t.root, 0)
 	t.label = wnd("STATIC", "", wsChild|wsVisible|0x4000, t.root, 0)
 	t.edit = wnd("BUTTON", tr("编辑", "Edit"), wsChild|wsVisible|0x10000, t.root, 2000+I(seq))
 	t.remove = wnd("BUTTON", tr("移除", "Remove"), wsChild|wsVisible|0x10000, t.root, 4000+I(seq))
+	t.grip = wnd("WallGrip", "", wsChild|wsVisible, t.root, 0)
+	t.rowButton = wnd("BUTTON", tr("单行", "Own row"), wsChild|wsVisible|0x10000|0x1002, t.root, 6000+I(seq))
+	t.focusButton = wnd("BUTTON", tr("全屏", "Full screen"), wsChild|wsVisible|0x10000, t.root, 8000+I(seq))
 	tiles = append(tiles, t)
+	setCheck(t.rowButton, t.camera.OwnRow)
 	caption(t)
 }
 func caption(t *tile) { put(t.label, t.camera.Name+"  ·  "+t.status) }
@@ -425,6 +434,8 @@ func reopen(t *tile) {
 				err = x
 				if err == nil {
 					tm := time.NewTicker(450 * time.Millisecond)
+					var appliedCrop uint64
+					t.applied.Store(0)
 					start := time.Now()
 					ready := false
 					miss := 0
@@ -440,7 +451,19 @@ func reopen(t *tile) {
 							state := e.call("media_player_get_state", p)
 							now := time.Now()
 							out := state == 3 && e.call("media_player_has_vout", p) > 0
-							if ready || out {
+							if desired := t.crop.Load(); out && desired != appliedCrop {
+								e.setVideoCrop(p, desired)
+								appliedCrop = desired
+								t.applied.Store(desired)
+							}
+							hidden := t.hidden.Load()
+							if hidden {
+								// A hidden video surface may stop presenting frames. Keep its
+								// player/session alive and resume frame surveillance on restore.
+								watch = frameWatch{}
+								miss = 0
+							}
+							if !hidden && (ready || out) {
 								displayed, decoded, valid := e.frameStats(p)
 								if playtest && valid && displayed > 1 {
 									framesSeen.Store(k, true)
@@ -469,6 +492,9 @@ func reopen(t *tile) {
 								err = errors.New(tr("RTSP 已结束或被拒绝；检查摄像头密码、通道及码流格式", "RTSP ended or was rejected. Check the camera password, channel and stream format."))
 								break run
 							}
+							if hidden {
+								continue
+							}
 							if ready {
 								healthySince = time.Time{}
 								miss++
@@ -483,6 +509,7 @@ func reopen(t *tile) {
 						}
 					}
 					tm.Stop()
+					t.applied.Store(0)
 					e.stop(p)
 				}
 			}
@@ -525,6 +552,10 @@ func relayout() {
 	var r rect
 	win("GetClientRect", hwnd, uintptr(unsafe.Pointer(&r)))
 	w, h := int(r.R), int(r.B)
+	if focusTileID != 0 {
+		layoutFullscreen(w, h)
+		return
+	}
 	if w < 360 || h < 180 {
 		return
 	}
@@ -602,18 +633,18 @@ func relayout() {
 	move(emptyHint, 21, emptyY+41, w-42, 42)
 	m, ok := currentMonitor()
 	p := ok && m.bounds.B-m.bounds.T > m.bounds.R-m.bounds.L
-	for i, cell := range cameraGrid(len(tiles), w, h, p, y) {
-		t := tiles[i]
-		a, b := cell.w, cell.h
-		move(t.root, cell.x, cell.y, a, b)
-		move(t.label, 9, 7, a-132, 38)
-		move(t.edit, a-118, 6, 44, 27)
-		move(t.remove, a-70, 6, 64, 27)
-		move(t.video, 1, 46, a-2, b-47)
+	ownRows := make([]bool, len(tiles))
+	for i, t := range tiles {
+		ownRows[i] = t.camera.OwnRow
+	}
+	for i, cell := range cameraGrid(len(tiles), w, h, p, y, ownRows...) {
+		layoutCameraTile(tiles[i], cell)
 	}
 }
 func click(id int) {
 	switch id {
+	case 115:
+		leaveFullscreen()
 	case 101:
 		v.Top = check(top)
 		applyTop()
@@ -670,6 +701,17 @@ func click(id int) {
 		refreshStartup()
 	default:
 		for i, t := range tiles {
+			if id == 8000+t.id {
+				toggleFullscreen(t)
+				return
+			}
+			if id == 6000+t.id {
+				t.camera.OwnRow = !t.camera.OwnRow
+				setCheck(t.rowButton, t.camera.OwnRow)
+				storage()
+				relayout()
+				return
+			}
 			if id == 2000+t.id {
 				selectForm(i)
 				return
@@ -708,6 +750,11 @@ func tileProc(w uintptr, m uint32, wp, lp uintptr) uintptr {
 }
 func mainProc(w uintptr, m uint32, a, b uintptr) uintptr {
 	switch m {
+	case 0x100: // WM_KEYDOWN
+		if a == 0x1b && focusTileID != 0 {
+			leaveFullscreen()
+			return 0
+		}
 	case 0x138: // WM_CTLCOLORSTATIC
 		color := uintptr(0x4e3621)
 		if b == subtitle || b == stat || b == emptyHint || b == addressHint {
@@ -724,6 +771,10 @@ func mainProc(w uintptr, m uint32, a, b uintptr) uintptr {
 	case 0x14: // WM_ERASEBKGND
 		var r rect
 		win("GetClientRect", w, uintptr(unsafe.Pointer(&r)))
+		if focusTileID != 0 {
+			win("FillRect", a, uintptr(unsafe.Pointer(&r)), black)
+			return 1
+		}
 		win("FillRect", a, uintptr(unsafe.Pointer(&r)), mutedBrush)
 		band := rect{0, 0, r.R, 4}
 		win("FillRect", a, uintptr(unsafe.Pointer(&band)), accentBrush)
@@ -735,14 +786,23 @@ func mainProc(w uintptr, m uint32, a, b uintptr) uintptr {
 	case 1:
 		hwnd = w
 		setup()
+		fullExit = wnd("BUTTON", tr("退出全屏  Esc", "Exit full screen  Esc"), wsChild|0x10000, hwnd, 115)
 		put(stat, diag(engine, engerr))
 		return 0
 	case 0x5, 0x3, 0x7e: // size, move, or change display orientation
+		if m == 0x7e && focusTileID != 0 {
+			if monitor, ok := currentMonitor(); ok {
+				placeFullscreen(monitor.bounds)
+			}
+		}
 		if !(m == 0x5 && a == 1) { // do not relayout on minimize
 			relayout()
 		}
 		return 0
 	case 0x24:
+		if focusTileID != 0 {
+			break
+		}
 		x := (*[5]point)(unsafe.Pointer(b))
 		x[3] = point{450, 500}
 		return 0
@@ -795,6 +855,13 @@ func mainProc(w uintptr, m uint32, a, b uintptr) uintptr {
 		win("DestroyWindow", w)
 		return 0
 	case 0x113:
+		if a == fullTimer {
+			if !closed && focusTileID != 0 && win("GetForegroundWindow") == hwnd &&
+				win("GetAsyncKeyState", 0x1b)&0x8000 != 0 {
+				leaveFullscreen()
+			}
+			return 0
+		}
 		if closed {
 			win("DestroyWindow", w)
 			return 0
@@ -817,6 +884,7 @@ var freezeSeen bool
 var freezeTrace []string
 var framesSeen sync.Map // native fixture advances only after real stats have been observed
 var sustained int
+var playFullscreenStage int
 
 func probeTick() {
 	if smoke {
@@ -832,6 +900,7 @@ func probeTick() {
 		v.Locked = false
 		applyLock()
 		layoutOK := layoutSmoke()
+		tilesOK := tileInteractionSmoke()
 		capturePreview(os.Args[2] + "-wall.png")
 		formOK, cueOK := formSmoke()
 		iconOK := win("SendMessageW", hwnd, 0x7f, 1, 0) != 0 && win("SendMessageW", hwnd, 0x7f, 0, 0) != 0
@@ -843,7 +912,7 @@ func probeTick() {
 		release := displayAwake(false)
 		x, _ := secret("local-fixture")
 		z, _ := password(x)
-		writeSmoke(fmt.Sprintf("Win32 UI opened; top=%v lock=%v display=%v release=%v dpapi=%v vlc=%v portrait=%v form=%v cue=%v icon=%v locale=%v", topResult, lockResult, wake, release, z == "local-fixture", engine != nil, layoutOK, formOK, cueOK, iconOK, localeOK), topResult && lockResult && wake && release && z == "local-fixture" && engine != nil && layoutOK && formOK && cueOK && iconOK && localeOK)
+		writeSmoke(fmt.Sprintf("Win32 UI opened; top=%v lock=%v display=%v release=%v dpapi=%v vlc=%v portrait=%v form=%v cue=%v icon=%v locale=%v tiles=%v", topResult, lockResult, wake, release, z == "local-fixture", engine != nil, layoutOK, formOK, cueOK, iconOK, localeOK, tilesOK), topResult && lockResult && wake && release && z == "local-fixture" && engine != nil && layoutOK && formOK && cueOK && iconOK && localeOK && tilesOK)
 	}
 	bothPlaying := len(tiles) == 2 && tiles[0].status == tr("播放中", "Playing") && tiles[1].status == tr("播放中", "Playing")
 	if freezeTest && len(tiles) == 2 && len(os.Args) == 6 {
@@ -866,7 +935,21 @@ func probeTick() {
 		_, b := framesSeen.Load(tiles[1].id)
 		if a && b {
 			if !freezeTest {
-				writeSmoke("OK: two simultaneous RTSP video outputs active; VLC presentation counters advancing", true)
+				switch playFullscreenStage {
+				case 0:
+					win("SendMessageW", tiles[0].focusButton, 0xf5, 0, 0) // BM_CLICK
+					if focusTileID != tiles[0].id { writeSmoke("FAIL: live full screen did not open", false) }
+					playFullscreenStage = 1
+				case 1:
+					if tiles[0].applied.Load() != 0 {
+						win("SendMessageW", fullExit, 0xf5, 0, 0)
+						playFullscreenStage = 2
+					}
+				case 2:
+					if focusTileID == 0 && tiles[0].applied.Load() == 0 && !tiles[1].hidden.Load() {
+						writeSmoke("OK: two simultaneous RTSP video outputs active; full-screen crop applied and cleared; second player retained", true)
+					}
+				}
 			} else if freezeSeen {
 				writeSmoke("OK: 8-second frame stall detected; affected feed recovered; second feed stayed playing", true)
 			} else {
@@ -1014,7 +1097,7 @@ func main() {
 		c string
 		f uintptr
 		b uintptr
-	}{{"WallMain", syscall.NewCallback(mainProc), mutedBrush}, {"WallTile", syscall.NewCallback(tileProc), whiteBrush}, {"WallVideo", syscall.NewCallback(tileProc), black}} {
+	}{{"WallMain", syscall.NewCallback(mainProc), mutedBrush}, {"WallTile", syscall.NewCallback(tileProc), whiteBrush}, {"WallVideo", syscall.NewCallback(tileProc), black}, {"WallGrip", syscall.NewCallback(gripProc), whiteBrush}} {
 		j := wclass{Fn: z.f, Hinst: inst, Brush: z.b, Cursor: cur, Class: wide(z.c)}
 		if z.c == "WallMain" {
 			j.Icon = appIcon
@@ -1047,6 +1130,10 @@ func main() {
 	}
 	var m msg
 	for int32(win("GetMessageW", uintptr(unsafe.Pointer(&m)), 0, 0, 0)) > 0 {
+		if focusTileID != 0 && m.Message == 0x100 && m.WParam == 0x1b {
+			leaveFullscreen()
+			continue
+		}
 		win("TranslateMessage", uintptr(unsafe.Pointer(&m)))
 		win("DispatchMessageW", uintptr(unsafe.Pointer(&m)))
 	}

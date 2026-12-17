@@ -164,7 +164,7 @@ func vlcLoad() (*Engine, error) {
 			continue
 		}
 		a := &Engine{h: lib, f: map[string]uintptr{}, Path: d}
-		names := []string{"new", "release", "get_version", "media_new_location", "media_add_option", "media_release", "media_get_stats", "media_player_get_media", "media_player_new", "media_player_set_media", "media_player_set_hwnd", "media_player_play", "media_player_stop", "media_player_get_state", "media_player_release", "media_player_has_vout", "log_unset"}
+		names := []string{"new", "release", "get_version", "media_new_location", "media_add_option", "media_release", "media_get_stats", "media_player_get_media", "media_player_new", "media_player_set_media", "media_player_set_hwnd", "media_player_play", "media_player_stop", "media_player_get_state", "media_player_release", "media_player_has_vout", "video_set_crop_geometry", "log_unset"}
 		valid := true
 		for _, n := range names {
 			u, _ := syscall.BytePtrFromString("libvlc_" + n)
@@ -262,6 +262,15 @@ func (a *Engine) frameStats(p uintptr) (uint32, uint32, bool) {
 	return s[8], s[6], true
 }
 
+// VLC 3 treats "w:h" as a centered crop ratio, including pixel aspect.
+func (a *Engine) setVideoCrop(p uintptr, ratio uint64) {
+	value := ""
+	if ratio != 0 {
+		value = fmt.Sprintf("%d:%d", uint32(ratio>>32), uint32(ratio))
+	}
+	s, _ := syscall.BytePtrFromString(value)
+	syscall.SyscallN(a.f["video_set_crop_geometry"], p, uintptr(unsafe.Pointer(s)))
+}
 func (a *Engine) stop(p uintptr) {
 	if p != 0 {
 		a.call("media_player_stop", p)

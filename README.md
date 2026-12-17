@@ -18,6 +18,9 @@ Local multi-camera monitoring for **Windows 10/11 x64**. Add up to 16 camera fee
 
 If a feed has already started and VLC stops reporting new frames for about 8 seconds, that tile shows a stall warning and reconnects automatically. Other feeds keep playing. A static scene does not trigger the warning if frames are still arriving. Repeated images that the camera continues sending as new frames cannot be distinguished from a still scene.
 
+
+Drag the ⠿ grip onto another camera to reorder it. **Own row** gives that feed a full-width row; both settings are saved. **Full screen** temporarily covers the current monitor and center-crops the video to fill it without stretching, on both portrait and landscape displays. Click **Exit full screen** or press **Esc** to restore the previous window and camera layout.
+
 ## Quick start
 
 1. Install [official VLC 3.x for Windows x64](https://www.videolan.org/vlc/download-windows.html). A standard installation in `C:\Program Files\VideoLAN\VLC` works, or use the official portable build in a `vlc` folder beside the application. Keep `libvlc.dll`, `libvlccore.dll` and the `plugins` folder together. 32-bit VLC is not supported.

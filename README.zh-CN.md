@@ -16,6 +16,9 @@
 
 已经播放的码流约 8 秒没有新帧时，该路会显示卡住提示并自动重连，其他画面不重启。空房间等静止场景只要还在发送新帧就不会误报。如果摄像头持续把同一张图作为新帧发送，无法和正常静止场景区分。
 
+
+拖住摄像头卡片的 ⠿ 把手，放到另一张卡片上即可换序；「单行」让该路独占整行。这两项会保存。「全屏」临时铺满当前屏幕，横屏或竖屏都保持画面比例，超出的边缘会居中裁掉。「退出全屏」或 Esc 恢复原窗口和布局。
+
 ## 使用
 1. 解压后运行 `ONVIF-Camera-Wall.exe`。适用于 Windows 10 / 11 x64，无需安装本软件、Go 或 .NET。
 2. 需 [VideoLAN 官方 VLC 3.x 64 位 Windows 版](https://www.videolan.org/vlc/download-windows.html)。常规 64 位安装在 `C:\Program Files\VideoLAN\VLC` 即可识别。也可把官方 x64 便携版解压到与本软件同目录的 `vlc` 子目录，使 `vlc\libvlc.dll`、`vlc\libvlccore.dll` 和 `vlc\plugins` 都存在。不要只拷贝 VLC.exe；不支持 32 位 VLC。

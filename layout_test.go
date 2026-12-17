@@ -39,3 +39,19 @@ func TestOtherCameraCounts(t *testing.T) {
 		}
 	}
 }
+
+func TestOwnRowAndOrder(t *testing.T) {
+	cells := cameraGrid(5, 1000, 800, false, 140, false, true, false, false, false)
+	if len(cells) != 5 || cells[1].x != 10 || cells[1].w != 980 {
+		t.Fatalf("second camera needs an exclusive full-width row: %+v", cells)
+	}
+	if cells[0].y+cells[0].h >= cells[1].y || cells[1].y+cells[1].h >= cells[2].y || cells[2].y != cells[4].y {
+		t.Fatalf("row partitions or order incorrect: %+v", cells)
+	}
+	a := []int{1, 2, 3, 4}
+	if !moveInOrder(a, 0, 2) || a[0]!=2 || a[1]!=3 || a[2]!=1 || a[3]!=4 ||
+		!moveInOrder(a, 2, 0) || a[0]!=1 || a[1]!=2 || a[2]!=3 || a[3]!=4 ||
+		moveInOrder(a, 0, 0) || moveInOrder(a, -1, 8) {
+		t.Fatalf("unexpected reorder: %v", a)
+	}
+}

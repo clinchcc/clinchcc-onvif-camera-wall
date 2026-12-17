@@ -26,7 +26,10 @@ const devNS = "http://www.onvif.org/ver10/device/wsdl"
 const medNS = "http://www.onvif.org/ver10/media/wsdl"
 const soapNS = "http://www.w3.org/2003/05/soap-envelope"
 
-type Camera struct{ Name, Address, User, Secret, Profile string }
+type Camera struct {
+	Name, Address, User, Secret, Profile string
+	OwnRow bool `json:"ownRow,omitempty"`
+}
 type Profile struct {
 	Token, Name   string
 	Width, Height int
