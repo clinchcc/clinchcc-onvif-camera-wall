@@ -2,6 +2,8 @@
 
 **English** · [简体中文](README.zh-CN.md) · [macOS / project home](https://github.com/clinchcc/clinchcc-onvif-camera-wall)
 
+**Download:** [macOS ARM64 and Windows x64 builds](https://github.com/clinchcc/clinchcc-onvif-camera-wall/releases/latest)
+
 Local multi-camera monitoring for **Windows 10/11 x64**. Add up to 16 camera feeds in one window, with independent controls for always-on-top, window position/size lock, and preventing idle display sleep. No Go or .NET installation is needed to run the compiled application.
 
 ## Quick start
