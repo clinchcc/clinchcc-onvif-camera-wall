@@ -2,6 +2,8 @@
 
 [English](README.md) · **简体中文** · [Windows x64 源码与说明](https://github.com/clinchcc/clinchcc-onvif-camera-wall/tree/windows-onvif-build)
 
+**下载成品：** [Mac ARM64 与 Windows x64](https://github.com/clinchcc/clinchcc-onvif-camera-wall/releases/latest)
+
 本地多路摄像头播放器。Mac 版支持 macOS 14+ 和 Apple Silicon；Windows 版支持 Windows 10/11 x64。两版均支持置顶、窗口锁定和按需防闲置熄屏。
 
 ## 安装与打开
