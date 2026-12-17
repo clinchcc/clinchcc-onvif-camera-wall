@@ -26,7 +26,7 @@ func TestTwoCameraGridOrientation(t *testing.T) {
 	}
 }
 
-func TestOtherCountsAndWidthFit(t *testing.T) {
+func TestOtherCameraCounts(t *testing.T) {
 	for _, n := range []int{1, 3, 4, 16} {
 		g := cameraGrid(n, 561, 931, true, 249)
 		if len(g) != n {
@@ -37,9 +37,5 @@ func TestOtherCountsAndWidthFit(t *testing.T) {
 				t.Fatal(c)
 			}
 		}
-	}
-	got := widthFit(area{0, 275, 550, 470}, area{-1080, 20, 1080, 650})
-	if got != (area{-1080, 200, 1080, 470}) {
-		t.Fatal(got)
 	}
 }

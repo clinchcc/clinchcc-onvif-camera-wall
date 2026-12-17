@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -53,7 +52,12 @@ type update struct {
 }
 
 var (
-	hwnd, inst, font, dark, black                                                          uintptr
+		hwnd, inst, font, black                                                          uintptr
+	headingFont, mutedBrush, cardBrush, whiteBrush, accentBrush, appIcon, smallIcon uintptr
+	brand, subtitle, empty, emptyHint, startup, cancelForm, addressHint uintptr
+	formOpen bool
+	panelTop, panelBottom int
+	startupPath string
 	top, lock, awake, info, nameIn, addrIn, userIn, passIn, quality, save, formTitle, stat uintptr
 	form                                                                                   [8]uintptr
 	v                                                                                      Settings
@@ -70,7 +74,8 @@ var (
 const wsChild = 0x40000000
 const wsVisible = 0x10000000
 const appEvent = 0x8042
-const on = 1
+
+const cueText = "192.168.1.20:2020  /  rtsp://192.168.1.20:554/stream1"
 
 func wnd(c, s string, style, parent, id uintptr) uintptr {
 	q := win("CreateWindowExW", 0, wp(c), wp(s), style, 0, 0, 0, 0, parent, id, inst, 0)
@@ -106,7 +111,7 @@ func move(w uintptr, x, y, l, h int) {
 	}
 	win("MoveWindow", w, I(x), I(y), I(l), I(h), 1)
 }
-func box(s string) { win("MessageBoxW", hwnd, wp(s), wp("ONVIF 摄像墙"), 0x40) }
+func box(s string) { win("MessageBoxW", hwnd, wp(s), wp(tr("ONVIF 摄像墙", "ONVIF Camera Wall")), 0x40) }
 func show(w uintptr, yes bool) {
 	q := uintptr(0)
 	if yes {
@@ -151,8 +156,9 @@ func applyLock() {
 	}
 }
 func persist() {
+	if smoke || playtest { return }
 	if e := saveSettings(v); e != nil {
-		put(stat, "保存设置失败："+e.Error())
+		put(stat, tr("保存设置失败：", "Could not save settings: ")+e.Error())
 	}
 }
 func bounded(s string, n int) string {
@@ -163,33 +169,47 @@ func bounded(s string, n int) string {
 	return string(a)
 }
 func setup() {
-	top = chk("置顶", 101)
-	lock = chk("锁定窗口", 102)
-	awake = chk("保持亮屏", 103)
-	btn("全部重连", 104)
-	btn("添加摄像头", 105)
+	brand = label(tr("ONVIF 摄像墙", "ONVIF Camera Wall"))
+	win("SendMessageW", brand, 0x30, headingFont, 1)
+	subtitle = label(tr("本地多路监看", "LOCAL MULTI-CAMERA MONITOR"))
+	top = chk(tr("置顶", "Always on top"), 101)
+	lock = chk(tr("锁定窗口", "Lock window"), 102)
+	awake = chk(tr("保持亮屏", "Keep screen on"), 103)
+	btn(tr("全部重连", "Reconnect all"), 104)
+	btn(tr("＋ 添加摄像头", "+ Add camera"), 105)
 	btn("lvruan.com ↗", 106)
-	info = btn("检查 VLC", 107)
-	btn("铺满宽度", 108)
-	formTitle = label("添加摄像头")
-	form = [8]uintptr{label("名称"), label("ONVIF / RTSP 地址"), label("用户名"), label("密码"), label("码流"), btn("Tapo 端口 2020", 111), btn("VIGI 端口 80", 112), btn("保存并连接", 109)}
+	info = btn(tr("检查 VLC", "Check VLC"), 107)
+	startup = chk(tr("登录时启动", "Start at sign-in"), 113)
+	formTitle = label(tr("添加摄像头", "Add camera"))
+	form = [8]uintptr{label(tr("名称", "Name")), label(tr("ONVIF / RTSP 地址", "ONVIF / RTSP address")), label(tr("用户名", "Username")), label(tr("密码", "Password")), label(tr("码流", "Stream")), btn(tr("Tapo 端口 2020", "Tapo port 2020"), 111), btn(tr("VIGI 端口 80", "VIGI port 80"), 112), btn(tr("保存并连接", "Save and connect"), 109)}
 	save = form[7]
+	cancelForm = btn(tr("取消", "Cancel"), 110)
 	nameIn = edt(false)
 	addrIn = edt(false)
+	win("SendMessageW", addrIn, 0x1501, 1, wp(cueText)) // EM_SETCUEBANNER: never part of the field value.
+	addressHint = label(tr("ONVIF：IP[:端口] 或 HTTP(S) 完整地址；RTSP：rtsp://IP:554/stream1", "ONVIF: IP[:port] or full HTTP(S) URL; RTSP: rtsp://IP:554/stream1"))
 	userIn = edt(false)
 	passIn = edt(true)
 	quality = wnd("COMBOBOX", "", wsChild|wsVisible|0x10000|0x200000|3, hwnd, 0)
-	for _, s := range []string{"子码流优先", "主码流优先"} {
+	for _, s := range []string{tr("优先子码流", "Substream first"), tr("优先主码流", "Main stream first")} {
 		win("SendMessageW", quality, 0x143, 0, wp(s))
 	}
 	stat = label("")
+	empty = wnd("STATIC", tr("还没有摄像头", "No cameras yet"), wsChild|wsVisible|1, hwnd, 0)
+	emptyHint = wnd("STATIC", tr("点「添加摄像头」，连接 ONVIF 或 RTSP", "Select Add camera to connect an ONVIF or RTSP feed."), wsChild|wsVisible|1, hwnd, 0)
+	win("SendMessageW", empty, 0x30, headingFont, 1)
 	applyTop()
 	applyLock()
 	setCheck(awake, false)
+	if !smoke && !playtest {
+		var err error
+		startupPath, err = os.Executable()
+		if err != nil { win("EnableWindow", startup, 0) } else { refreshStartup() }
+	}
 	for _, c := range v.Cameras {
 		insert(c)
 	}
-	selectForm(-1)
+	setForm(false)
 	if smoke || playtest {
 		return
 	}
@@ -197,15 +217,37 @@ func setup() {
 		reopen(t)
 	}
 }
+func refreshStartup() bool {
+	on, err := startupState(startupPath)
+	if err != nil {
+		win("EnableWindow", startup, 0)
+		put(stat, tr("无法读取 Windows 启动设置。", "Could not read Windows startup settings."))
+		return false
+	}
+	setCheck(startup, on)
+	return true
+}
+func setForm(open bool) {
+	formOpen = open
+	for _, q := range form { show(q, open) }
+	for _, q := range []uintptr{formTitle, nameIn, addrIn, userIn, passIn, quality, cancelForm, addressHint} { show(q, open) }
+	if !open {
+		editing = -1
+		for _, q := range []uintptr{nameIn, addrIn, userIn, passIn} { put(q, "") }
+	}
+	relayout()
+	win("InvalidateRect", hwnd, 0, 1)
+}
 func selectForm(i int) {
 	editing = i
+	setForm(true)
 	for _, w := range []uintptr{nameIn, addrIn, userIn, passIn} {
 		put(w, "")
 	}
 	comboSet(quality, 0)
 	if i >= 0 && i < len(tiles) {
 		t := tiles[i]
-		put(formTitle, "编辑摄像头")
+		put(formTitle, tr("编辑摄像头", "Edit camera"))
 		put(nameIn, t.camera.Name)
 		put(addrIn, t.camera.Address)
 		put(userIn, t.camera.User)
@@ -216,18 +258,18 @@ func selectForm(i int) {
 			comboSet(quality, 1)
 		}
 	} else {
-		put(formTitle, "添加摄像头")
+		put(formTitle, tr("添加摄像头", "Add camera"))
 	}
 }
 func devicePreset(port string) {
 	s := strings.TrimSpace(get(addrIn))
 	if s == "" {
-		box("请输入此摄像头的 IP 或主机名，再点端口预设。")
+		box(tr("请输入此摄像头的 IP 或主机名，再点端口预设。", "Enter the camera IP or hostname before choosing a port preset."))
 		return
 	}
 	u, e := parseAddress(s)
 	if e != nil || strings.HasPrefix(u.Scheme, "rtsp") {
-		box("请先输入 IP 或 HTTP(S) ONVIF 地址。")
+		box(tr("请先输入 IP 或 HTTP(S) ONVIF 地址。", "Enter an IP or HTTP(S) ONVIF address first."))
 		return
 	}
 	h := u.Hostname()
@@ -245,8 +287,9 @@ func storage() {
 	persist()
 }
 func submit() {
+	if !formOpen { return }
 	if editing < 0 && len(tiles) >= 16 {
-		box("最多可配置 16 路摄像头。")
+		box(tr("最多可配置 16 路摄像头。", "You can add up to 16 cameras."))
 		return
 	}
 	s := strings.TrimSpace(get(addrIn))
@@ -257,7 +300,7 @@ func submit() {
 	}
 	se, e := secret(get(passIn))
 	if e != nil {
-		box("Windows 无法加密密码，未保存。")
+		box(tr("Windows 无法加密密码，未保存。", "Windows could not encrypt the password. Nothing was saved."))
 		return
 	}
 	c := Camera{Name: bounded(get(nameIn), 40), Address: u.String(), User: bounded(get(userIn), 200), Secret: se, Profile: "sub"}
@@ -274,19 +317,19 @@ func submit() {
 		tiles[editing].camera = c
 	}
 	t := tiles[editing]
-	reopen(t)
+	if !smoke { reopen(t) }
 	storage()
-	selectForm(-1)
-	relayout()
+	setForm(false)
+	win("SetFocus", win("GetDlgItem", hwnd, 105))
 }
 func insert(c Camera) {
 	seq++
-	t := &tile{camera: c, status: "待连接", id: seq}
+	t := &tile{camera: c, status: tr("待连接", "Waiting"), id: seq}
 	t.root = wnd("WallTile", "", wsChild|wsVisible|0x2000000, hwnd, 0)
 	t.video = wnd("WallVideo", "", wsChild|wsVisible|0x4000000, t.root, 0)
 	t.label = wnd("STATIC", "", wsChild|wsVisible|0x4000, t.root, 0)
-	t.edit = wnd("BUTTON", "编辑", wsChild|wsVisible|0x10000, t.root, 2000+I(seq))
-	t.remove = wnd("BUTTON", "移除", wsChild|wsVisible|0x10000, t.root, 4000+I(seq))
+	t.edit = wnd("BUTTON", tr("编辑", "Edit"), wsChild|wsVisible|0x10000, t.root, 2000+I(seq))
+	t.remove = wnd("BUTTON", tr("移除", "Remove"), wsChild|wsVisible|0x10000, t.root, 4000+I(seq))
 	tiles = append(tiles, t)
 	caption(t)
 }
@@ -323,7 +366,7 @@ func reopen(t *tile) {
 	cancelTile(t)
 	t.gen++
 	if engine == nil {
-		t.status = "VLC 未就绪"
+		t.status = tr("VLC 未就绪", "VLC not ready")
 		caption(t)
 		return
 	}
@@ -333,7 +376,7 @@ func reopen(t *tile) {
 	done := make(chan struct{})
 	t.done = done
 	c, k, j, target, e := t.camera, t.id, t.gen, t.video, engine
-	t.status = "连接中"
+	t.status = tr("连接中", "Connecting")
 	caption(t)
 	go func() {
 		defer close(done)
@@ -345,7 +388,7 @@ func reopen(t *tile) {
 		}
 		pass, err := password(c.Secret)
 		if err != nil {
-			report(k, j, "钥匙串无法解密；编辑此路并重新输入密码")
+			report(k, j, tr("钥匙串无法解密；编辑此路并重新输入密码", "Windows could not decrypt the password. Edit this camera to re-enter it."))
 			return
 		}
 		delay := 2
@@ -376,22 +419,22 @@ func reopen(t *tile) {
 									ready = true
 									miss = 0
 									delay = 2
-									report(k, j, "播放中")
+									report(k, j, tr("播放中", "Playing"))
 								}
 								continue
 							}
 							if state == 6 || state == 7 {
-								err = errors.New("RTSP 已结束或被拒绝；检查摄像头密码、通道及码流格式")
+								err = errors.New(tr("RTSP 已结束或被拒绝；检查摄像头密码、通道及码流格式", "RTSP ended or was rejected. Check the camera password, channel and stream format."))
 								break run
 							}
 							if ready {
 								miss++
 								if miss >= 15 {
-									err = errors.New("画面中断")
+									err = errors.New(tr("画面中断", "Video interrupted"))
 									break run
 								}
 							} else if time.Since(start) > 12*time.Second {
-								err = errors.New("RTSP 没有视频画面；核对地址、密码和码流")
+								err = errors.New(tr("RTSP 没有视频画面；核对地址、密码和码流", "No RTSP video. Check the address, password and stream."))
 								break run
 							}
 						}
@@ -404,9 +447,9 @@ func reopen(t *tile) {
 				return
 			}
 			if err == nil {
-				err = errors.New("视频中断")
+				err = errors.New(tr("视频中断", "Stream interrupted"))
 			}
-			report(k, j, fmt.Sprintf("%s · %d 秒后重连", noURL(err.Error()), delay))
+			report(k, j, fmt.Sprintf(tr("%s · %d 秒后重连", "%s · reconnecting in %d s"), noURL(err.Error()), delay))
 			if smoke || playtest {
 				return
 			}
@@ -435,96 +478,79 @@ func currentMonitor() (monitorInfo, bool) {
 	return m, ok
 }
 
-func fitWidth() {
-	if v.Locked {
-		put(stat, "请先取消锁定窗口")
-		return
-	}
-	if win("IsZoomed", hwnd) != 0 {
-		win("ShowWindow", hwnd, 9) // restore before changing width only
-	}
-	m, ok := currentMonitor()
-	var r rect
-	if !ok || win("GetWindowRect", hwnd, uintptr(unsafe.Pointer(&r))) == 0 {
-		return
-	}
-	work := m.work
-	target := widthFit(area{int(r.L), int(r.T), int(r.R - r.L), int(r.B - r.T)},
-		area{int(work.L), int(work.T), int(work.R - work.L), int(work.B - work.T)})
-	win("SetWindowPos", hwnd, 0, I(target.x), I(target.y), I(target.w), I(target.h), 0x14)
-	relayout()
-}
-
 func relayout() {
 	var r rect
 	win("GetClientRect", hwnd, uintptr(unsafe.Pointer(&r)))
 	w, h := int(r.R), int(r.B)
-	if w < 360 || h < 180 {
-		return
-	}
-	x, y := 14, 10
-	for _, a := range []struct {
-		id    uintptr
-		width int
-	}{
-		{101, 68}, {102, 88}, {103, 91}, {104, 88}, {105, 98}, {107, 90}, {108, 89}, {106, 108},
+	if w < 360 || h < 180 { return }
+	move(brand, 18, 11, w-36, 34)
+	move(subtitle, 20, 47, w-40, 19)
+	x, y := 14, 75
+	for _, a := range []struct { id uintptr; width int }{
+		{105, 132}, {104, 116}, {101, 118}, {102, 108}, {103, 128}, {113, 130}, {107, 92}, {106, 104},
 	} {
-		if x+a.width > w-14 {
-			x, y = 14, y+34
-		}
-		move(win("GetDlgItem", hwnd, a.id), x, y, a.width, 28)
-		x += a.width + 5
+		if x+a.width > w-14 { x, y = 14, y+34 }
+		move(win("GetDlgItem", hwnd, a.id), x, y, a.width, 29)
+		x += a.width+5
 	}
 	y += 38
-	move(formTitle, 14, y, 108, 20)
-	y += 24
-	inputs := []uintptr{nameIn, addrIn, userIn, passIn, quality}
-	place := func(i, x, y, width int) {
-		move(form[i], x, y, width, 19)
-		height := 26
-		if i == 4 {
-			height = 150
+	move(stat, 15, y+2, w-30, 20)
+	y += 30
+	panelTop, panelBottom = 0, 0
+	if formOpen {
+		panelTop = y
+		y += 8
+		move(formTitle, 19, y, w-38, 22)
+		y += 27
+		inputs := []uintptr{nameIn, addrIn, userIn, passIn, quality}
+		place := func(i, x, y, width int) {
+			move(form[i], x, y, width, 19)
+			height := 26
+			if i == 4 { height = 150 }
+			move(inputs[i], x, y+21, width, height)
 		}
-		move(inputs[i], x, y+21, width, height)
-	}
-	if w >= 760 {
-		x = 14
-		for i, width := range []int{140, w - 558, 116, 116, 126} {
-			place(i, x, y, width)
-			x += width + 8
+		if w >= 840 {
+			x = 18
+			for i, width := range []int{128, w-558, 116, 116, 126} {
+				place(i, x, y, width)
+				x += width+8
+			}
+			y += 52
+		} else {
+			nameWidth := min(124, (w-44)/3)
+			place(0, 18, y, nameWidth)
+			place(1, 26+nameWidth, y, w-44-nameWidth)
+			y += 51
+			third := (w-52)/3
+			for i := 2; i < 5; i++ { place(i, 18+(i-2)*(third+8), y, third) }
+			y += 52
 		}
-		y += 53
-	} else {
-		first := min(140, (w-36)/3)
-		place(0, 14, y, first)
-		place(1, 22+first, y, w-36-first)
-		y += 51
-		third := (w - 44) / 3
-		for i := 2; i < 5; i++ {
-			place(i, 14+(i-2)*(third+8), y, third)
+		move(addressHint, 18, y, w-36, 38)
+		y += 38
+		for i, q := range []uintptr{form[5], form[6], save, cancelForm} {
+			if i == 2 && w < 520 { y += 35 }
+			col := i
+			if w < 520 { col = i%2 }
+			move(q, 18+col*124, y, 116, 28)
 		}
-		y += 53
+		y += 37
+		panelBottom = y
+		y += 8
 	}
-	buttonWidth := min(124, (w-44)/3)
-	for i := 5; i < 8; i++ {
-		move(form[i], 14+(i-5)*(buttonWidth+8), y, buttonWidth, 28)
-	}
-	if w >= 740 {
-		move(stat, 420, y+4, w-434, 20)
-		y += 36
-	} else {
-		move(stat, 14, y+32, w-28, 20)
-		y += 56
-	}
+	show(empty, len(tiles)==0)
+	show(emptyHint, len(tiles)==0)
+	emptyY := max(y+12, (h+y)/2-32)
+	move(empty, 15, emptyY, w-30, 36)
+	move(emptyHint, 21, emptyY+41, w-42, 42)
 	m, ok := currentMonitor()
 	p := ok && m.bounds.B-m.bounds.T > m.bounds.R-m.bounds.L
 	for i, cell := range cameraGrid(len(tiles), w, h, p, y) {
 		t := tiles[i]
 		a, b := cell.w, cell.h
 		move(t.root, cell.x, cell.y, a, b)
-		move(t.label, 7, 6, a-120, 38)
-		move(t.edit, a-109, 5, 50, 27)
-		move(t.remove, a-55, 5, 50, 27)
+		move(t.label, 9, 7, a-132, 38)
+		move(t.edit, a-118, 6, 44, 27)
+		move(t.remove, a-70, 6, 64, 27)
 		move(t.video, 1, 46, a-2, b-47)
 	}
 }
@@ -541,7 +567,7 @@ func click(id int) {
 	case 103:
 		if !displayAwake(check(awake)) {
 			setCheck(awake, inhibit)
-			put(stat, "未能更改 Windows 显示器休眠状态")
+			put(stat, tr("未能更改 Windows 显示器休眠状态", "Windows could not change display sleep settings."))
 		}
 	case 104:
 		if engine == nil {
@@ -567,14 +593,21 @@ func click(id int) {
 		}
 		put(stat, diag(engine, engerr))
 		box(diag(engine, engerr))
-	case 108:
-		fitWidth()
-	case 109:
+		case 109:
 		submit()
 	case 111:
 		devicePreset("2020")
 	case 112:
 		devicePreset("80")
+	case 110:
+		setForm(false)
+		win("SetFocus", win("GetDlgItem", hwnd, 105))
+	case 113:
+		if smoke || playtest { return }
+		if err := setStartup(check(startup)); err != nil {
+			box(tr("无法更改登录启动设置：", "Could not change sign-in startup: ")+err.Error())
+		}
+		refreshStartup()
 	default:
 		for i, t := range tiles {
 			if id == 2000+t.id {
@@ -582,7 +615,7 @@ func click(id int) {
 				return
 			}
 			if id == 4000+t.id {
-				if win("MessageBoxW", hwnd, wp("移除 "+t.camera.Name+"？"), wp("ONVIF 摄像墙"), 0x24) != 6 {
+				if win("MessageBoxW", hwnd, wp(fmt.Sprintf(tr("移除 %s？", "Remove %s?"), t.camera.Name)), wp(tr("ONVIF 摄像墙", "ONVIF Camera Wall")), 0x24) != 6 {
 					return
 				}
 				cancelTile(t)
@@ -594,7 +627,7 @@ func click(id int) {
 					win("DestroyWindow", t.root)
 				}
 				tiles = append(tiles[:i], tiles[i+1:]...)
-				selectForm(-1)
+				setForm(false)
 				storage()
 				relayout()
 				return
@@ -603,6 +636,7 @@ func click(id int) {
 	}
 }
 func tileProc(w uintptr, m uint32, wp, lp uintptr) uintptr {
+	if m == 0x138 && lp != 0 { colorStatic(wp, 0x4e3621); return whiteBrush }
 	if m == 0x111 {
 		win("SendMessageW", hwnd, uintptr(m), wp, lp)
 		return 0
@@ -611,6 +645,24 @@ func tileProc(w uintptr, m uint32, wp, lp uintptr) uintptr {
 }
 func mainProc(w uintptr, m uint32, a, b uintptr) uintptr {
 	switch m {
+	case 0x138: // WM_CTLCOLORSTATIC
+		color := uintptr(0x4e3621)
+		if b == subtitle || b == stat || b == emptyHint || b == addressHint { color = 0x78634e }
+		if b == brand || b == empty { color = 0x3c3920 }
+		colorStatic(a, color)
+		if formOpen && b != brand && b != subtitle && b != stat && b != empty && b != emptyHint { return cardBrush }
+		return mutedBrush
+	case 0x14: // WM_ERASEBKGND
+		var r rect
+		win("GetClientRect", w, uintptr(unsafe.Pointer(&r)))
+		win("FillRect", a, uintptr(unsafe.Pointer(&r)), mutedBrush)
+		band := rect{0,0,r.R,4}
+		win("FillRect", a, uintptr(unsafe.Pointer(&band)), accentBrush)
+		if panelBottom > panelTop {
+			panel:=rect{10,int32(panelTop),r.R-10,int32(panelBottom)}
+			win("FillRect", a, uintptr(unsafe.Pointer(&panel)), cardBrush)
+		}
+		return 1
 	case 1:
 		hwnd = w
 		setup()
@@ -623,7 +675,7 @@ func mainProc(w uintptr, m uint32, a, b uintptr) uintptr {
 		return 0
 	case 0x24:
 		x := (*[5]point)(unsafe.Pointer(b))
-		x[3] = point{400, 460}
+		x[3] = point{450, 500}
 		return 0
 	case 0x112:
 		if v.Locked && (a&0xFFF0 == 0xF000 || a&0xFFF0 == 0xF010 || a&0xFFF0 == 0xF030 || a&0xFFF0 == 0xF120) {
@@ -638,7 +690,7 @@ func mainProc(w uintptr, m uint32, a, b uintptr) uintptr {
 			return x
 		}
 	case 0x111:
-		click(int(a & 0xffff))
+		if a>>16 == 0 { click(int(a & 0xffff)) }
 		return 0
 	case appEvent:
 		collect()
@@ -705,13 +757,20 @@ func probeTick() {
 		v.Locked = false
 		applyLock()
 		layoutOK := layoutSmoke()
+		capturePreview(os.Args[2] + "-wall.png")
+		formOK, cueOK := formSmoke()
+		iconOK := win("SendMessageW", hwnd, 0x7f, 1, 0) != 0 && win("SendMessageW", hwnd, 0x7f, 0, 0) != 0
+		localeOK := get(brand) == tr("ONVIF 摄像墙", "ONVIF Camera Wall") &&
+			get(win("GetDlgItem", hwnd, 105)) == tr("＋ 添加摄像头", "+ Add camera") &&
+			get(startup) == tr("登录时启动", "Start at sign-in") &&
+			parseLocaleSmoke()
 		wake := displayAwake(true)
 		release := displayAwake(false)
 		x, _ := secret("local-fixture")
 		z, _ := password(x)
-		writeSmoke(fmt.Sprintf("Win32 UI opened; top=%v lock=%v display=%v release=%v dpapi=%v vlc=%v portrait=%v", topResult, lockResult, wake, release, z == "local-fixture", engine != nil, layoutOK), topResult && lockResult && wake && release && z == "local-fixture" && engine != nil && layoutOK)
+		writeSmoke(fmt.Sprintf("Win32 UI opened; top=%v lock=%v display=%v release=%v dpapi=%v vlc=%v portrait=%v form=%v cue=%v icon=%v locale=%v", topResult, lockResult, wake, release, z == "local-fixture", engine != nil, layoutOK, formOK, cueOK, iconOK, localeOK), topResult && lockResult && wake && release && z == "local-fixture" && engine != nil && layoutOK && formOK && cueOK && iconOK && localeOK)
 	}
-	if len(tiles) == 2 && tiles[0].status == "播放中" && tiles[1].status == "播放中" {
+	if len(tiles) == 2 && tiles[0].status == tr("播放中", "Playing") && tiles[1].status == tr("播放中", "Playing") {
 		sustained++
 	} else {
 		sustained = 0
@@ -746,16 +805,55 @@ func layoutSmoke() bool {
 	relayout()
 	a, b = pos(tiles[0].video), pos(tiles[1].video)
 	wide := a.T == b.T && a.R <= b.L
-	m, ok := currentMonitor()
-	before := pos(hwnd)
-	win("SendMessageW", hwnd, 0x111, 108, 0)
-	after := pos(hwnd)
-	fitted := ok && after.L == m.work.L && after.R == m.work.R &&
-		after.B-after.T == min(before.B-before.T, m.work.B-m.work.T)
 	win("SendMessageW", hwnd, 0x112, 0xF030, 0)
 	maximized := win("IsZoomed", hwnd) != 0
 	win("ShowWindow", hwnd, 9)
-	return stacked && wide && fitted && maximized
+	return stacked && wide && maximized
+}
+
+func colorStatic(dc, color uintptr) {
+	gp("SetTextColor", dc, color)
+	gp("SetBkMode", dc, 1)
+}
+
+func makeFont(height, weight int) uintptr {
+	f := gp("CreateFontW", I(height), 0, 0, 0, I(weight), 0, 0, 0, 1, 0, 0, 5, 0, wp("Segoe UI"))
+	if f == 0 { return gp("GetStockObject", 17) }
+	return f
+}
+
+func parseLocaleSmoke() bool {
+	_, e := parseAddress("")
+	if e == nil { return false }
+	if len(os.Args) == 4 && os.Args[3] == "zh" { return e.Error() == "请输入摄像头地址" }
+	if len(os.Args) == 4 && os.Args[3] == "en" { return e.Error() == "Enter the camera address" }
+	return e.Error() == tr("请输入摄像头地址", "Enter the camera address")
+}
+
+func formSmoke() (bool, bool) {
+	visible := func(w uintptr) bool { return win("IsWindowVisible", w) != 0 }
+	press := func(id uintptr) { win("SendMessageW", hwnd, 0x111, id, 0) }
+	tileY := func() int32 {
+		var r rect
+		win("GetWindowRect", tiles[0].video, uintptr(unsafe.Pointer(&r)))
+		return r.T
+	}
+	closedY := tileY()
+	initial := !visible(addrIn) && !visible(addressHint) && win("GetDlgItem", hwnd, 108) == 0
+	press(105)
+	capturePreview(os.Args[2] + "-setup.png")
+	open := visible(addrIn) && visible(addressHint) && get(addrIn) == "" && tileY() > closedY
+	var cue [256]uint16
+	gotCue := win("SendMessageW", addrIn, 0x1502, uintptr(unsafe.Pointer(&cue[0])), uintptr(len(cue))) != 0 && syscall.UTF16ToString(cue[:]) == cueText
+	put(addrIn, "rtsp://192.0.2.20/stream1")
+	press(110)
+	cancelled := !visible(addrIn) && get(addrIn) == "" && tileY() == closedY
+	press(I(2000+tiles[0].id))
+	edit := visible(addrIn)
+	put(addrIn, "rtsp://192.0.2.20/stream1")
+	press(109)
+	saved := !visible(addrIn) && get(addrIn)=="" && tiles[0].camera.Address == "rtsp://192.0.2.20/stream1" && len(tiles)==2
+	return initial && open && cancelled && edit && saved, gotCue
 }
 
 func writeSmoke(s string, ok bool) {
@@ -771,6 +869,14 @@ func writeSmoke(s string, ok bool) {
 func main() {
 	runtime.LockOSThread()
 	smoke = len(os.Args) > 2 && os.Args[1] == "--ui-smoke"
+	lang, _, _ := kernel.NewProc("GetUserDefaultUILanguage").Call()
+	chineseUI = isChineseLanguage(uint16(lang))
+	if smoke && len(os.Args) == 4 {
+		switch os.Args[3] {
+		case "zh": chineseUI = true
+		case "en": chineseUI = false
+		}
+	}
 	playtest = len(os.Args) == 5 && os.Args[1] == "--play-smoke"
 	if !smoke && !playtest {
 		v, _ = loadSettings()
@@ -780,24 +886,33 @@ func main() {
 	engine, engerr = vlcLoad()
 	i, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	inst = i
-	font = gp("GetStockObject", 17)
-	dark = gp("CreateSolidBrush", 0x312420)
+	font = makeFont(-16, 400)
+	headingFont = makeFont(-29, 650)
+	mutedBrush = gp("CreateSolidBrush", 0xf6f3ed)
+	cardBrush = gp("CreateSolidBrush", 0xfffdfa)
+	whiteBrush = gp("GetStockObject", 0)
+	accentBrush = gp("CreateSolidBrush", 0x8d7a26)
+	appIcon = win("LoadImageW", inst, 2, 1, 32, 32, 0)
+	smallIcon = win("LoadImageW", inst, 2, 1, 16, 16, 0)
 	black = gp("GetStockObject", 4)
 	cur := win("LoadCursorW", 0, 32512)
 	for _, z := range []struct {
 		c string
 		f uintptr
 		b uintptr
-	}{{"WallMain", syscall.NewCallback(mainProc), 16}, {"WallTile", syscall.NewCallback(tileProc), 16}, {"WallVideo", syscall.NewCallback(tileProc), black}} {
+	}{{"WallMain", syscall.NewCallback(mainProc), mutedBrush}, {"WallTile", syscall.NewCallback(tileProc), whiteBrush}, {"WallVideo", syscall.NewCallback(tileProc), black}} {
 		j := wclass{Fn: z.f, Hinst: inst, Brush: z.b, Cursor: cur, Class: wide(z.c)}
+		if z.c == "WallMain" { j.Icon = appIcon }
 		if win("RegisterClassW", uintptr(unsafe.Pointer(&j))) == 0 {
 			os.Exit(3)
 		}
 	}
-	w := win("CreateWindowExW", 0, wp("WallMain"), wp("ONVIF 摄像墙 · lvruan.com"), 0xCF0000, 0x80000000, 0x80000000, 1160, 780, 0, 0, inst, 0)
+	w := win("CreateWindowExW", 0, wp("WallMain"), wp(tr("ONVIF 摄像墙 · lvruan.com", "ONVIF Camera Wall · lvruan.com")), 0x02CF0000, 0x80000000, 0x80000000, 1160, 780, 0, 0, inst, 0)
 	if w == 0 {
 		os.Exit(3)
 	}
+	win("SendMessageW", w, 0x80, 0, smallIcon)
+	win("SendMessageW", w, 0x80, 1, appIcon)
 	win("ShowWindow", w, 5)
 	win("UpdateWindow", w)
 	if smoke || playtest {
@@ -809,12 +924,11 @@ func main() {
 		deadline = time.Now().Add(25 * time.Second)
 		win("SetTimer", w, 1, 500, 0)
 	} else if len(tiles) == 0 && engine != nil {
-		put(stat, "可以添加 ONVIF 或直接粘贴 RTSP 地址")
+		put(stat, tr("可以添加 ONVIF 或直接粘贴 RTSP 地址", "Add a camera using ONVIF or a direct RTSP address"))
 	}
 	var m msg
 	for int32(win("GetMessageW", uintptr(unsafe.Pointer(&m)), 0, 0, 0)) > 0 {
 		win("TranslateMessage", uintptr(unsafe.Pointer(&m)))
 		win("DispatchMessageW", uintptr(unsafe.Pointer(&m)))
 	}
-	_ = strconv.IntSize
 }

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-label="ONVIF Camera Wall">
+<defs><linearGradient id="bg" x2="0" y2="1"><stop stop-color="#185967"/><stop offset="1" stop-color="#173347"/></linearGradient></defs>
+<rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)"/>
+<rect x="11" y="14" width="42" height="36" rx="6" fill="#132f43" stroke="#b0dfd6" stroke-width="2"/>
+<path d="M14 32h36M32 17v30" stroke="#6da49e" stroke-width="2"/>
+<circle cx="22" cy="23" r="4" fill="#8ce6d2"/><circle cx="42" cy="23" r="4" fill="#8ce6d2"/>
+<circle cx="22" cy="41" r="4" fill="#8ce6d2"/><circle cx="42" cy="41" r="4" fill="#ffc982"/>
+</svg>

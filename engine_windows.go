@@ -148,7 +148,7 @@ func findRoots() []string {
 	return roots
 }
 func vlcLoad() (*Engine, error) {
-	er := "未找到 VLC 3 Windows x64；请安装官方 64 位版，或把官方便携版解压到程序旁的 vlc 文件夹"
+	er := tr("未找到 VLC 3 Windows x64；请安装官方 64 位版，或把官方便携版解压到程序旁的 vlc 文件夹", "VLC 3 Windows x64 not found. Install the official 64-bit build or extract the official portable version to a vlc folder next to this app.")
 	for _, d := range findRoots() {
 		f := filepath.Join(d, "libvlc.dll")
 		if _, e := os.Stat(f); e != nil {
@@ -157,9 +157,9 @@ func vlcLoad() (*Engine, error) {
 		lib, _, err := kernel.NewProc("LoadLibraryExW").Call(wp(f), 0, 0x1100)
 		if lib == 0 {
 			if err == syscall.Errno(193) {
-				er = "找到 VLC，但不是 Windows x64 版"
+				er = tr("找到 VLC，但不是 Windows x64 版", "VLC was found, but it is not the Windows x64 build.")
 			} else {
-				er = "VLC 播放库加载失败，请确认有完整的 x64 VLC 3 安装"
+				er = tr("VLC 播放库加载失败，请确认有完整的 x64 VLC 3 安装", "VLC libraries could not load. Check your VLC 3 x64 installation.")
 			}
 			continue
 		}
@@ -177,7 +177,7 @@ func vlcLoad() (*Engine, error) {
 		}
 		if !valid {
 			kernel.NewProc("FreeLibrary").Call(lib)
-			er = "找到 VLC，但播放库接口不完整；请使用 VLC 3 x64"
+			er = tr("找到 VLC，但播放库接口不完整；请使用 VLC 3 x64", "VLC was found, but is missing required interfaces. Use VLC 3 x64.")
 			continue
 		}
 		v := a.call("get_version")
@@ -188,7 +188,7 @@ func vlcLoad() (*Engine, error) {
 		b := unsafe.Slice((*byte)(unsafe.Pointer(v)), 2)
 		if string(b) != "3." {
 			kernel.NewProc("FreeLibrary").Call(lib)
-			er = "需要 VLC 3.x；当前 VLC 版本不兼容"
+			er = tr("需要 VLC 3.x；当前 VLC 版本不兼容", "VLC 3.x is required. The installed version is not compatible.")
 			continue
 		}
 		if e := os.Setenv("VLC_PLUGIN_PATH", filepath.Join(d, "plugins")); e != nil {
@@ -203,7 +203,7 @@ func vlcLoad() (*Engine, error) {
 		a.inst = a.call("new", uintptr(len(ptr)), uintptr(unsafe.Pointer(&ptr[0])))
 		if a.inst == 0 {
 			kernel.NewProc("FreeLibrary").Call(lib)
-			er = "找到 VLC，但播放引擎未能初始化；请确认 VLC 插件目录完整"
+			er = tr("找到 VLC，但播放引擎未能初始化；请确认 VLC 插件目录完整", "VLC was found, but did not initialize. Make sure its plugins folder is intact.")
 			continue
 		}
 		a.call("log_unset", a.inst)
@@ -222,11 +222,11 @@ func (a *Engine) open(u *url.URL, user, pass string, hwnd uintptr) (uintptr, err
 	}
 	s, e := syscall.BytePtrFromString(raw.String())
 	if e != nil {
-		return 0, errors.New("码流地址无效")
+		return 0, errors.New(tr("码流地址无效", "Invalid stream address"))
 	}
 	m := a.call("media_new_location", a.inst, uintptr(unsafe.Pointer(s)))
 	if m == 0 {
-		return 0, errors.New("无法创建 VLC 码流")
+		return 0, errors.New(tr("无法创建 VLC 码流", "Could not open the stream in VLC"))
 	}
 	defer a.call("media_release", m)
 	for _, opt := range []string{":rtsp-tcp", ":network-caching=600", ":no-audio"} {
@@ -235,13 +235,13 @@ func (a *Engine) open(u *url.URL, user, pass string, hwnd uintptr) (uintptr, err
 	}
 	p := a.call("media_player_new", a.inst)
 	if p == 0 {
-		return 0, errors.New("无法创建播放器")
+		return 0, errors.New(tr("无法创建播放器", "Could not create the player"))
 	}
 	a.call("media_player_set_hwnd", p, hwnd)
 	a.call("media_player_set_media", p, m)
 	if int32(a.call("media_player_play", p)) != 0 {
 		a.call("media_player_release", p)
-		return 0, errors.New("无法开始 RTSP 播放")
+		return 0, errors.New(tr("无法开始 RTSP 播放", "Could not start RTSP playback"))
 	}
 	return p, nil
 }
@@ -255,15 +255,15 @@ func (a *Engine) close() { a.call("release", a.inst); kernel.NewProc("FreeLibrar
 func diag(v *Engine, e error) string {
 	if v == nil {
 		if e == nil {
-			return "VLC 播放引擎不可用"
+			return tr("VLC 播放引擎不可用", "VLC playback engine unavailable")
 		}
 		return e.Error()
 	}
-	return "VLC 3 x64 已就绪 · " + v.Path
+	return tr("VLC 3 x64 已就绪 · ", "VLC 3 x64 ready · ") + v.Path
 }
 func noURL(msg string) string {
 	if strings.Contains(msg, "://") {
-		return fmt.Sprint("连接失败；请检查地址和账号")
+		return fmt.Sprint(tr("连接失败；请检查地址和账号", "Connection failed. Check the address and account."))
 	}
 	return msg
 }

@@ -29,7 +29,3 @@ func cameraGrid(count, w, h int, portraitMonitor bool, startY int) []area {
 	return cells
 }
 
-func widthFit(window, work area) area {
-	height := min(window.h, work.h)
-	return area{work.x, max(work.y, min(window.y, work.y+work.h-height)), work.w, height}
-}

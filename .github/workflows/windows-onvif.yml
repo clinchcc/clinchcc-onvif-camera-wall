@@ -17,6 +17,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'Go not available' }
           $env:CGO_ENABLED = '0'
           $env:GOARCH = 'amd64'
+          go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -manifest assets/camera-wall.manifest -ico assets/camera-wall.ico -o camera_wall_windows_amd64.syso
+          if ($LASTEXITCODE) { throw 'Windows resource build failed' }
           go test -count=1 -v ./...
           if ($LASTEXITCODE) { throw 'Go tests failed' }
           New-Item -ItemType Directory -Path build -Force | Out-Null
@@ -32,10 +34,13 @@ jobs:
           $stage = Join-Path $env:RUNNER_TEMP 'vlc-stage'
           Expand-Archive -Path $pkg -DestinationPath $stage -Force
           Move-Item (Join-Path $stage 'vlc-3.0.24') build/vlc
-          $p = Start-Process -FilePath (Resolve-Path build/ONVIF-Camera-Wall.exe) -ArgumentList '--ui-smoke ui-smoke.json' -WorkingDirectory (Get-Location) -PassThru
-          if (!$p.WaitForExit(45000)) { $p.Kill(); throw 'UI smoke timed out' }
-          Get-Content ui-smoke.json
-          if ($p.ExitCode -ne 0) { throw "UI smoke exit $($p.ExitCode)" }
+          foreach ($lang in @('en','zh')) {
+            $report = "ui-smoke-$lang.json"
+            $p = Start-Process -FilePath (Resolve-Path build/ONVIF-Camera-Wall.exe) -ArgumentList "--ui-smoke $report $lang" -WorkingDirectory (Get-Location) -PassThru
+            if (!$p.WaitForExit(45000)) { $p.Kill(); throw 'UI smoke timed out' }
+            Get-Content $report
+            if ($p.ExitCode -ne 0) { throw "UI smoke exit $($p.ExitCode) for $lang" }
+          }
       - name: Exercise two independent RTSP streams
         shell: pwsh
         run: |
@@ -102,6 +107,7 @@ jobs:
           name: ONVIF-Windows-x64
           path: |
             build/ONVIF-Camera-Wall.exe
-            ui-smoke.json
+            ui-smoke-*.json
+            ui-smoke-*.png
             play-smoke.json
           if-no-files-found: error
