@@ -11,6 +11,14 @@ ONVIF Camera Wall is a local desktop viewer for multiple IP cameras. Add up to 1
 | macOS | macOS 14+, Apple Silicon, VLC 3.x for Apple Silicon or Universal | This branch |
 | Windows | Windows 10/11 x64, VLC 3.x for Windows x64 | [Windows branch](https://github.com/clinchcc/clinchcc-onvif-camera-wall/tree/windows-onvif-build) |
 
+## Screenshots
+
+**macOS interface** from the [lvruan.com product page](https://lvruan.com/app/7041), shown with simulated camera feeds.
+
+![macOS four-camera wall in a 2-by-2 grid](docs/screenshots/macos-four-camera.png)
+
+[View the two-camera layout](docs/screenshots/macos-two-camera.png)
+
 ## macOS quick start
 
 1. Install [official VLC 3.x](https://www.videolan.org/vlc/download-macosx.html). Put `VLC.app` in the system **Applications** folder. The Intel-only build cannot load into the native ARM64 app.

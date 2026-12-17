@@ -6,6 +6,14 @@
 
 本地多路摄像头播放器。Mac 版支持 macOS 14+ 和 Apple Silicon；Windows 版支持 Windows 10/11 x64。两版均支持置顶、窗口锁定和按需防闲置熄屏。
 
+## 界面截图
+
+来自 [lvruan.com 产品页](https://lvruan.com/app/7041) 的 **macOS 界面**。下方使用模拟画面，非真实摄像头录像。
+
+![macOS 四路摄像墙，2×2 布局](docs/screenshots/macos-four-camera.png)
+
+[查看双路布局](docs/screenshots/macos-two-camera.png)
+
 ## 安装与打开
 
 1. 从 [VideoLAN 官方网站](https://www.videolan.org/vlc/download-macosx.html) 安装 **VLC 3.x Apple Silicon（或 Universal）**，将 `VLC.app` 放到 **应用程序**，即 `/Applications/VLC.app`。摄像墙只加载它的本地播放引擎，不另外打开 VLC 窗口，不把摄像头地址交给外部服务。
