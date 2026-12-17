@@ -884,7 +884,7 @@ func probeTick() {
 			s += " / " + t.status
 		}
 		if freezeTest {
-			s += " / freezeSeen=" + strconv.FormatBool(freezeSeen) + " / " + strings.Join(freezeTrace, "; ")
+			s += " / freezeSeen=" + fmt.Sprint(freezeSeen) + " / " + strings.Join(freezeTrace, "; ")
 		}
 		writeSmoke("FAIL: "+s, false)
 	}
