@@ -1,17 +1,33 @@
-# ONVIF 摄像墙 · Windows x64
-作者：[lvruan.com](https://lvruan.com/)
+# ONVIF Camera Wall for Windows
 
-## 使用
-1. 解压后运行 `ONVIF-Camera-Wall.exe`。适用于 Windows 10 / 11 x64，无需安装本软件、Go 或 .NET。
-2. 需 [VideoLAN 官方 VLC 3.x 64 位 Windows 版](https://www.videolan.org/vlc/download-windows.html)。常规 64 位安装在 `C:\Program Files\VideoLAN\VLC` 即可识别。也可把官方 x64 便携版解压到与本软件同目录的 `vlc` 子目录，使 `vlc\libvlc.dll`、`vlc\libvlccore.dll` 和 `vlc\plugins` 都存在。不要只拷贝 VLC.exe；不支持 32 位 VLC。
-3. 点「检查 VLC」确认引擎。填名称、ONVIF 或 RTSP 地址及设备本地摄像头账号，点「保存并连接」。不需要 TP-Link 云端账号。Tapo 使用 ONVIF 2020、RTSP 554；VIGI 许多型号默认 ONVIF 80，具体以设备设置为准。Tapo RTSP 子码流示例（仅示例）：`rtsp://192.0.2.20:554/stream2`。地址不要带用户名和密码。
-4. 最多配置 16 路。实际并发取决于视频格式、电脑和网络；建议多路先用子码流。画面卡片「编辑」和「移除」独立；连接中断自动退避重试，也可「全部重连」。ONVIF 仅 Media 1，若设备只支持 Media 2 或 ONVIF 不通，填直连 RTSP。
-5. 「置顶」和「锁定窗口」相互独立。锁定后标题栏拖动、边缘缩放、系统菜单移动/缩放和最大化被拦截。「保持亮屏」默认关闭，只避免空闲息屏，不阻止关机、睡眠、锁屏或合盖，退出即释放。
+**English** · [简体中文](README.zh-CN.md) · [macOS / project home](https://github.com/clinchcc/clinchcc-onvif-camera-wall)
 
-没有云端账号、遥测、自动扫描或录像功能。密码由 Windows DPAPI 加密后本地保存，仅当前 Windows 用户可读取；配置在 `%APPDATA%\Lvruan\ONVIF Camera Wall\settings.json`。未签名的测试发行版，公开分发前建议签名。VLC 是独立外部依赖，不包含在这两个 ZIP 中。
+Local multi-camera monitoring for **Windows 10/11 x64**. Add up to 16 camera feeds in one window, with independent controls for always-on-top, window position/size lock, and preventing idle display sleep. No Go or .NET installation is needed to run the compiled application.
 
-## 构建与测试
-- Go 1.23 或更新版本，标准库，没有第三方 Go 包。PowerShell：`$env:GOOS='windows'; $env:GOARCH='amd64'; $env:CGO_ENABLED='0'; go build -trimpath -buildvcs=false -ldflags '-s -w -H=windowsgui' -o ONVIF-Camera-Wall.exe .`
-- `go test -v ./...` 用 loopback 服务检查 SOAP 1.2 / 1.1、Digest、WSSE、旧设备 GetCapabilities 备用路径、选码流、拒绝重定向和重写广告地址。
-- Windows PowerShell：`Start-Process -Wait -FilePath .\ONVIF-Camera-Wall.exe -ArgumentList '--ui-smoke','ui-report.txt'`，检查实际主窗口、置顶、锁定、亮屏与 DPAPI，并报告 VLC 是否加载。
-- 在同一 Windows 电脑启动两个本地 RTSP 测试流（例如 MediaMTX 加 FFmpeg），然后 `Start-Process -Wait -FilePath .\ONVIF-Camera-Wall.exe -ArgumentList '--play-smoke','play-report.txt','rtsp://127.0.0.1:18554/north','rtsp://127.0.0.1:18554/south'`。两路需同时出现 libVLC 视频输出才通过。
+## Quick start
+
+1. Install [official VLC 3.x for Windows x64](https://www.videolan.org/vlc/download-windows.html). A standard installation in `C:\Program Files\VideoLAN\VLC` works, or use the official portable build in a `vlc` folder beside the application. Keep `libvlc.dll`, `libvlccore.dll` and the `plugins` folder together. 32-bit VLC is not supported.
+2. Extract the application archive and run `ONVIF-Camera-Wall.exe`. Select **检查 VLC** (Check VLC) if the playback engine is not ready. The current build is unsigned; Windows may identify it as from an unknown publisher.
+3. Add an ONVIF camera or a direct RTSP stream. Enter the camera’s local credentials in the separate fields; do not embed them in the URL. If the camera only supports ONVIF Media 2 or ONVIF is not working, use its RTSP URL instead.
+
+For compatible Tapo devices, [TP-Link documents](https://www.tp-link.com/us/support/faq/4465/) ONVIF port `2020` and RTSP port `554`. For example: `rtsp://192.0.2.20:554/stream2` (replace the example IP with the camera’s current address). [VIGI ports may differ](https://www.tp-link.com/ca/support/faq/4201/). Avoid posting passwords or private camera footage when reporting an issue.
+
+Windows uses DPAPI to protect stored camera passwords. The application does not scan your network, record video, or require a cloud account. VLC is a separate dependency. Keep ordinary HTTP/RTSP on a trusted local network. Prevent-idle-display-sleep is off by default and does not override manual sleep, lock, or shutdown.
+
+## Build and verify
+
+Use Go 1.23 or later. In PowerShell:
+
+```powershell
+$env:GOOS='windows'; $env:GOARCH='amd64'; $env:CGO_ENABLED='0'
+go build -trimpath -buildvcs=false -ldflags '-s -w -H=windowsgui' -o ONVIF-Camera-Wall.exe .
+go test -v ./...
+```
+
+[Windows CI](https://github.com/clinchcc/clinchcc-onvif-camera-wall/actions/runs/49933246513) verified native window creation, topmost/lock controls, the display assertion and release, DPAPI, VLC 3.0.24 x64, and two simultaneous simulated RTSP video outputs. It does not verify every device, 16-way 4K performance, or a physical monitor’s sleep behavior. See the [Chinese build notes](README.zh-CN.md) for the smoke-test commands.
+
+## Credits
+
+- **Author:** [lvruan.com](https://lvruan.com/)
+- **Skill support:** Thanks to [CWYZ.COM](https://cwyz.com/) for Skill support.
+- **Test footage:** Thanks to [FootageGen](https://footagegen.com/) for making free footage available for testing. Its own 1080p footage is offered under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); see the [FootageGen license page](https://footagegen.com/license) and the individual clip’s terms for attribution. Footage is not included in this repository.
