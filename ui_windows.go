@@ -42,6 +42,7 @@ type tile struct {
 	root, video, label, edit, remove uintptr
 	grip, rowButton, focusButton uintptr
 	crop, applied atomic.Uint64
+	playEpoch, presentation atomic.Uint64
 	hidden atomic.Bool
 	id, gen                          int
 	cancel                           context.CancelFunc
@@ -348,7 +349,7 @@ func submit() {
 func insert(c Camera) {
 	seq++
 	t := &tile{camera: c, status: tr("待连接", "Waiting"), id: seq}
-	t.root = wnd("WallTile", "", wsChild|wsVisible|0x2000000, hwnd, 0)
+	t.root = wnd("WallTile", "", wsChild|wsVisible|0x2000000|0x04000000, hwnd, 0)
 	t.video = wnd("WallVideo", "", wsChild|wsVisible|0x04000000, t.root, 0)
 	t.label = wnd("STATIC", "", wsChild|wsVisible|0x4000, t.root, 0)
 	t.edit = wnd("BUTTON", tr("编辑", "Edit"), wsChild|wsVisible|0x10000, t.root, 2000+I(seq))
@@ -435,6 +436,8 @@ func reopen(t *tile) {
 				if err == nil {
 					tm := time.NewTicker(450 * time.Millisecond)
 					var appliedCrop uint64
+					var lastDisplayed uint32
+					if playtest { t.playEpoch.Add(1) }
 					t.applied.Store(0)
 					start := time.Now()
 					ready := false
@@ -467,6 +470,10 @@ func reopen(t *tile) {
 								displayed, decoded, valid := e.frameStats(p)
 								if playtest && valid && displayed > 1 {
 									framesSeen.Store(k, true)
+									if displayed > lastDisplayed {
+										t.presentation.Add(uint64(displayed-lastDisplayed))
+									}
+									lastDisplayed = displayed
 								}
 								if watch.observe(now, displayed, decoded, valid) {
 									err = errors.New(tr("画面卡住：8 秒没有新帧", "Video stalled: no new frames for 8 s"))
@@ -885,6 +892,8 @@ var freezeTrace []string
 var framesSeen sync.Map // native fixture advances only after real stats have been observed
 var sustained int
 var playFullscreenStage int
+var fixtureAFrame, fixtureBFrame, fixtureAEpoch, fixtureBEpoch uint64
+var fixtureBAdvancedWhileStalled bool
 
 func probeTick() {
 	if smoke {
@@ -921,7 +930,11 @@ func probeTick() {
 				writeSmoke("FAIL: healthy feed lost playback during recovery", false)
 			}
 			if strings.Contains(tiles[0].status, "Video stalled") || strings.Contains(tiles[0].status, "画面卡住") {
-				freezeSeen = true
+				if !freezeSeen {
+					freezeSeen = true
+					fixtureAFrame = tiles[0].presentation.Load()
+					fixtureBAdvancedWhileStalled = tiles[1].presentation.Load() > fixtureBFrame
+				}
 			}
 		}
 	}
@@ -937,23 +950,32 @@ func probeTick() {
 			if !freezeTest {
 				switch playFullscreenStage {
 				case 0:
+					fixtureAFrame = tiles[0].presentation.Load()
+					fixtureAEpoch, fixtureBEpoch = tiles[0].playEpoch.Load(), tiles[1].playEpoch.Load()
 					win("SendMessageW", tiles[0].focusButton, 0xf5, 0, 0) // BM_CLICK
 					if focusTileID != tiles[0].id { writeSmoke("FAIL: live full screen did not open", false) }
 					playFullscreenStage = 1
 				case 1:
-					if tiles[0].applied.Load() != 0 {
+					if tiles[0].applied.Load() != 0 && tiles[0].presentation.Load() > fixtureAFrame {
+						fixtureBFrame = tiles[1].presentation.Load()
 						win("SendMessageW", fullExit, 0xf5, 0, 0)
 						playFullscreenStage = 2
 					}
 				case 2:
-					if focusTileID == 0 && tiles[0].applied.Load() == 0 && !tiles[1].hidden.Load() {
+					if focusTileID == 0 && tiles[0].applied.Load() == 0 && !tiles[1].hidden.Load() &&
+						tiles[1].presentation.Load() > fixtureBFrame && tiles[0].playEpoch.Load() == fixtureAEpoch && tiles[1].playEpoch.Load() == fixtureBEpoch {
 						writeSmoke("OK: two simultaneous RTSP video outputs active; full-screen crop applied and cleared; second player retained", true)
 					}
 				}
 			} else if freezeSeen {
-				writeSmoke("OK: 8-second frame stall detected; affected feed recovered; second feed stayed playing", true)
+				if fixtureBAdvancedWhileStalled && tiles[0].presentation.Load() > fixtureAFrame &&
+					tiles[0].playEpoch.Load() > fixtureAEpoch && tiles[1].playEpoch.Load() == fixtureBEpoch {
+					writeSmoke("OK: 8-second frame stall detected; affected feed presented frames in a new session; unaffected feed presented frames during stall without reconnect", true)
+				}
 			} else {
 				if _, err := os.Stat(os.Args[5]); os.IsNotExist(err) {
+					fixtureBFrame = tiles[1].presentation.Load()
+					fixtureAEpoch, fixtureBEpoch = tiles[0].playEpoch.Load(), tiles[1].playEpoch.Load()
 					if err := os.WriteFile(os.Args[5], []byte("pause first session"), 0600); err != nil {
 						writeSmoke("FAIL: could not signal the local stall fixture", false)
 					}
