@@ -6,6 +6,14 @@
 
 Local multi-camera monitoring for **Windows 10/11 x64**. Add up to 16 camera feeds in one window, with independent controls for always-on-top, window position/size lock, and preventing idle display sleep. No Go or .NET installation is needed to run the compiled application.
 
+## Screenshots
+
+**macOS interface** from the [lvruan.com product page](https://lvruan.com/app/7041), shown with simulated camera feeds.
+
+![macOS four-camera wall in a 2-by-2 grid](docs/screenshots/macos-four-camera.png)
+
+[View the two-camera layout](docs/screenshots/macos-two-camera.png)
+
 ## Quick start
 
 1. Install [official VLC 3.x for Windows x64](https://www.videolan.org/vlc/download-windows.html). A standard installation in `C:\Program Files\VideoLAN\VLC` works, or use the official portable build in a `vlc` folder beside the application. Keep `libvlc.dll`, `libvlccore.dll` and the `plugins` folder together. 32-bit VLC is not supported.
@@ -15,6 +23,8 @@ Local multi-camera monitoring for **Windows 10/11 x64**. Add up to 16 camera fee
 For compatible Tapo devices, [TP-Link documents](https://www.tp-link.com/us/support/faq/4465/) ONVIF port `2020` and RTSP port `554`. For example: `rtsp://192.0.2.20:554/stream2` (replace the example IP with the camera’s current address). [VIGI ports may differ](https://www.tp-link.com/ca/support/faq/4201/). Avoid posting passwords or private camera footage when reporting an issue.
 
 Windows uses DPAPI to protect stored camera passwords. The application does not scan your network, record video, or require a cloud account. VLC is a separate dependency. Keep ordinary HTTP/RTSP on a trusted local network. Prevent-idle-display-sleep is off by default and does not override manual sleep, lock, or shutdown.
+
+With two cameras, the wall stacks them vertically on a portrait monitor or in a taller-than-wide window; otherwise it shows them side by side. **铺满宽度** (Fit width) fills the current monitor's usable width without maximizing the height. Unlock the window first if it is locked. The standard Windows Maximize button remains available.
 
 ## Build and verify
 

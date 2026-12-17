@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"os"
 	"runtime"
 	"strconv"
@@ -171,6 +170,7 @@ func setup() {
 	btn("添加摄像头", 105)
 	btn("lvruan.com ↗", 106)
 	info = btn("检查 VLC", 107)
+	btn("铺满宽度", 108)
 	formTitle = label("添加摄像头")
 	form = [8]uintptr{label("名称"), label("ONVIF / RTSP 地址"), label("用户名"), label("密码"), label("码流"), btn("Tapo 端口 2020", 111), btn("VIGI 端口 80", 112), btn("保存并连接", 109)}
 	save = form[7]
@@ -421,54 +421,107 @@ func reopen(t *tile) {
 		}
 	}()
 }
+
+type monitorInfo struct {
+	size         uint32
+	bounds, work rect
+	flags        uint32
+}
+
+func currentMonitor() (monitorInfo, bool) {
+	m := monitorInfo{size: uint32(unsafe.Sizeof(monitorInfo{}))}
+	handle := win("MonitorFromWindow", hwnd, 2) // nearest monitor
+	ok := handle != 0 && win("GetMonitorInfoW", handle, uintptr(unsafe.Pointer(&m))) != 0
+	return m, ok
+}
+
+func fitWidth() {
+	if v.Locked {
+		put(stat, "请先取消锁定窗口")
+		return
+	}
+	if win("IsZoomed", hwnd) != 0 {
+		win("ShowWindow", hwnd, 9) // restore before changing width only
+	}
+	m, ok := currentMonitor()
+	var r rect
+	if !ok || win("GetWindowRect", hwnd, uintptr(unsafe.Pointer(&r))) == 0 {
+		return
+	}
+	work := m.work
+	target := widthFit(area{int(r.L), int(r.T), int(r.R - r.L), int(r.B - r.T)},
+		area{int(work.L), int(work.T), int(work.R - work.L), int(work.B - work.T)})
+	win("SetWindowPos", hwnd, 0, I(target.x), I(target.y), I(target.w), I(target.h), 0x14)
+	relayout()
+}
+
 func relayout() {
 	var r rect
 	win("GetClientRect", hwnd, uintptr(unsafe.Pointer(&r)))
 	w, h := int(r.R), int(r.B)
-	if w < 300 || h < 180 {
+	if w < 360 || h < 180 {
 		return
 	}
-	spots := []struct {
-		id   uintptr
-		x, w int
-	}{{101, 14, 70}, {102, 87, 95}, {103, 181, 98}, {104, 287, 92}, {105, 387, 104}, {107, 500, 98}, {106, w - 126, 113}}
-	for _, a := range spots {
-		move(win("GetDlgItem", hwnd, a.id), a.x, 10, a.w, 28)
+	x, y := 14, 10
+	for _, a := range []struct {
+		id    uintptr
+		width int
+	}{
+		{101, 68}, {102, 88}, {103, 91}, {104, 88}, {105, 98}, {107, 90}, {108, 89}, {106, 108},
+	} {
+		if x+a.width > w-14 {
+			x, y = 14, y+34
+		}
+		move(win("GetDlgItem", hwnd, a.id), x, y, a.width, 28)
+		x += a.width + 5
 	}
-	move(formTitle, 14, 49, 108, 20)
-	widths := []int{140, w - 557, 116, 116, 126}
-	if widths[1] < 170 {
-		widths[1] = 170
-	}
+	y += 38
+	move(formTitle, 14, y, 108, 20)
+	y += 24
 	inputs := []uintptr{nameIn, addrIn, userIn, passIn, quality}
-	x := 14
-	for i, wt := range widths {
-		move(form[i], x, 73, wt, 19)
+	place := func(i, x, y, width int) {
+		move(form[i], x, y, width, 19)
 		height := 26
 		if i == 4 {
 			height = 150
 		}
-		move(inputs[i], x, 94, wt, height)
-		x += wt + 8
+		move(inputs[i], x, y+21, width, height)
 	}
-	move(form[5], 14, 126, 132, 28)
-	move(form[6], 153, 126, 126, 28)
-	move(save, 289, 126, 117, 28)
-	move(stat, 420, 132, w-438, 20)
-	nh := len(tiles)
-	if nh == 0 {
-		return
+	if w >= 760 {
+		x = 14
+		for i, width := range []int{140, w - 558, 116, 116, 126} {
+			place(i, x, y, width)
+			x += width + 8
+		}
+		y += 53
+	} else {
+		first := min(140, (w-36)/3)
+		place(0, 14, y, first)
+		place(1, 22+first, y, w-36-first)
+		y += 51
+		third := (w - 44) / 3
+		for i := 2; i < 5; i++ {
+			place(i, 14+(i-2)*(third+8), y, third)
+		}
+		y += 53
 	}
-	cols := int(math.Ceil(math.Sqrt(float64(nh))))
-	rows := (nh + cols - 1) / cols
-	tw := (w - 20) / cols
-	th := (h - 170) / rows
-	if th < 42 {
-		th = 42
+	buttonWidth := min(124, (w-44)/3)
+	for i := 5; i < 8; i++ {
+		move(form[i], 14+(i-5)*(buttonWidth+8), y, buttonWidth, 28)
 	}
-	for i, t := range tiles {
-		a, b := tw-6, th-6
-		move(t.root, 13+(i%cols)*tw, 162+(i/cols)*th, a, b)
+	if w >= 740 {
+		move(stat, 420, y+4, w-434, 20)
+		y += 36
+	} else {
+		move(stat, 14, y+32, w-28, 20)
+		y += 56
+	}
+	m, ok := currentMonitor()
+	p := ok && m.bounds.B-m.bounds.T > m.bounds.R-m.bounds.L
+	for i, cell := range cameraGrid(len(tiles), w, h, p, y) {
+		t := tiles[i]
+		a, b := cell.w, cell.h
+		move(t.root, cell.x, cell.y, a, b)
 		move(t.label, 7, 6, a-120, 38)
 		move(t.edit, a-109, 5, 50, 27)
 		move(t.remove, a-55, 5, 50, 27)
@@ -514,6 +567,8 @@ func click(id int) {
 		}
 		put(stat, diag(engine, engerr))
 		box(diag(engine, engerr))
+	case 108:
+		fitWidth()
 	case 109:
 		submit()
 	case 111:
@@ -561,12 +616,14 @@ func mainProc(w uintptr, m uint32, a, b uintptr) uintptr {
 		setup()
 		put(stat, diag(engine, engerr))
 		return 0
-	case 0x5:
-		relayout()
+	case 0x5, 0x3, 0x7e: // size, move, or change display orientation
+		if !(m == 0x5 && a == 1) { // do not relayout on minimize
+			relayout()
+		}
 		return 0
 	case 0x24:
 		x := (*[5]point)(unsafe.Pointer(b))
-		x[3] = point{920, 460}
+		x[3] = point{400, 460}
 		return 0
 	case 0x112:
 		if v.Locked && (a&0xFFF0 == 0xF000 || a&0xFFF0 == 0xF010 || a&0xFFF0 == 0xF030 || a&0xFFF0 == 0xF120) {
@@ -647,11 +704,12 @@ func probeTick() {
 		lockResult := win("SendMessageW", hwnd, 0x112, 0xF030, 0) == 0 && win("IsZoomed", hwnd) == 0
 		v.Locked = false
 		applyLock()
+		layoutOK := layoutSmoke()
 		wake := displayAwake(true)
 		release := displayAwake(false)
 		x, _ := secret("local-fixture")
 		z, _ := password(x)
-		writeSmoke(fmt.Sprintf("Win32 UI opened; top=%v lock=%v display=%v release=%v dpapi=%v vlc=%v", topResult, lockResult, wake, release, z == "local-fixture", engine != nil), topResult && lockResult && wake && release && z == "local-fixture")
+		writeSmoke(fmt.Sprintf("Win32 UI opened; top=%v lock=%v display=%v release=%v dpapi=%v vlc=%v portrait=%v", topResult, lockResult, wake, release, z == "local-fixture", engine != nil, layoutOK), topResult && lockResult && wake && release && z == "local-fixture" && engine != nil && layoutOK)
 	}
 	if len(tiles) == 2 && tiles[0].status == "播放中" && tiles[1].status == "播放中" {
 		sustained++
@@ -669,6 +727,37 @@ func probeTick() {
 		writeSmoke("FAIL: "+s, false)
 	}
 }
+func layoutSmoke() bool {
+	insert(Camera{Name: "Layout fixture A"})
+	insert(Camera{Name: "Layout fixture B"})
+	pos := func(w uintptr) rect {
+		var r rect
+		win("GetWindowRect", w, uintptr(unsafe.Pointer(&r)))
+		return r
+	}
+	orig := pos(hwnd)
+	move(hwnd, int(orig.L), int(orig.T), 550, 820)
+	relayout()
+	a, b := pos(tiles[0].video), pos(tiles[1].video)
+	var client rect
+	win("GetClientRect", hwnd, uintptr(unsafe.Pointer(&client)))
+	stacked := a.L == b.L && a.R == b.R && a.B <= b.T && a.R-a.L == client.R-22
+	move(hwnd, int(orig.L), int(orig.T), 1000, 510)
+	relayout()
+	a, b = pos(tiles[0].video), pos(tiles[1].video)
+	wide := a.T == b.T && a.R <= b.L
+	m, ok := currentMonitor()
+	before := pos(hwnd)
+	win("SendMessageW", hwnd, 0x111, 108, 0)
+	after := pos(hwnd)
+	fitted := ok && after.L == m.work.L && after.R == m.work.R &&
+		after.B-after.T == min(before.B-before.T, m.work.B-m.work.T)
+	win("SendMessageW", hwnd, 0x112, 0xF030, 0)
+	maximized := win("IsZoomed", hwnd) != 0
+	win("ShowWindow", hwnd, 9)
+	return stacked && wide && fitted && maximized
+}
+
 func writeSmoke(s string, ok bool) {
 	if len(os.Args) > 2 {
 		_ = os.WriteFile(os.Args[2], []byte(s+"\n"), 0600)

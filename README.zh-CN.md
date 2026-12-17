@@ -4,6 +4,14 @@
 
 **下载成品：** [Mac ARM64 与 Windows x64](https://github.com/clinchcc/clinchcc-onvif-camera-wall/releases/latest)
 
+## 界面截图
+
+来自 [lvruan.com 产品页](https://lvruan.com/app/7041) 的 **macOS 界面**。下方使用模拟画面，非真实摄像头录像。
+
+![macOS 四路摄像墙，2×2 布局](docs/screenshots/macos-four-camera.png)
+
+[查看双路布局](docs/screenshots/macos-two-camera.png)
+
 ## 使用
 1. 解压后运行 `ONVIF-Camera-Wall.exe`。适用于 Windows 10 / 11 x64，无需安装本软件、Go 或 .NET。
 2. 需 [VideoLAN 官方 VLC 3.x 64 位 Windows 版](https://www.videolan.org/vlc/download-windows.html)。常规 64 位安装在 `C:\Program Files\VideoLAN\VLC` 即可识别。也可把官方 x64 便携版解压到与本软件同目录的 `vlc` 子目录，使 `vlc\libvlc.dll`、`vlc\libvlccore.dll` 和 `vlc\plugins` 都存在。不要只拷贝 VLC.exe；不支持 32 位 VLC。
@@ -12,6 +20,8 @@
 5. 「置顶」和「锁定窗口」相互独立。锁定后标题栏拖动、边缘缩放、系统菜单移动/缩放和最大化被拦截。「保持亮屏」默认关闭，只避免空闲息屏，不阻止关机、睡眠、锁屏或合盖，退出即释放。
 
 没有云端账号、遥测、自动扫描或录像功能。密码由 Windows DPAPI 加密后本地保存，仅当前 Windows 用户可读取；配置在 `%APPDATA%\Lvruan\ONVIF Camera Wall\settings.json`。未签名的测试发行版，公开分发前建议签名。VLC 是独立依赖，不随本应用打包。普通 HTTP／RTSP 不加密，不建议把摄像头端口暴露到公网。反馈问题时请勿贴摄像头密码或私人画面。
+
+双路时，竖屏显示器或高于宽的窗口会自动上下排列，其他情况下左右并排。点 **铺满宽度** 可撑满当前显示器的可用宽度，不改变窗口高度（超出可用区域时会收回）。窗口若已锁定，先解锁；右上角的普通最大化仍可用。
 
 ## 构建与测试
 - Go 1.23 或更新版本，标准库，没有第三方 Go 包。PowerShell：`$env:GOOS='windows'; $env:GOARCH='amd64'; $env:CGO_ENABLED='0'; go build -trimpath -buildvcs=false -ldflags '-s -w -H=windowsgui' -o ONVIF-Camera-Wall.exe .`
