@@ -2,6 +2,8 @@
 
 [English](README.md) · **简体中文** · [macOS／项目首页](https://github.com/clinchcc/clinchcc-onvif-camera-wall)
 
+**下载成品：** [Mac ARM64 与 Windows x64](https://github.com/clinchcc/clinchcc-onvif-camera-wall/releases/latest)
+
 ## 使用
 1. 解压后运行 `ONVIF-Camera-Wall.exe`。适用于 Windows 10 / 11 x64，无需安装本软件、Go 或 .NET。
 2. 需 [VideoLAN 官方 VLC 3.x 64 位 Windows 版](https://www.videolan.org/vlc/download-windows.html)。常规 64 位安装在 `C:\Program Files\VideoLAN\VLC` 即可识别。也可把官方 x64 便携版解压到与本软件同目录的 `vlc` 子目录，使 `vlc\libvlc.dll`、`vlc\libvlccore.dll` 和 `vlc\plugins` 都存在。不要只拷贝 VLC.exe；不支持 32 位 VLC。
